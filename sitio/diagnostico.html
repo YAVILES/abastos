@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Diagnóstico gratuito de 14 preguntas para saber en qué parte de tu abasto está el cuello de botella.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23D8103F'/%3E%3Cpath d='M8 12h16l-2 11H10z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M12 12a4 4 0 018 0' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+<style>html{-webkit-text-size-adjust:100%}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Diagnóstico de tu abasto</title>
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Concepto: formulario de bodega, tarjetas tipo etiqueta de precio sobre fondo verde grisáceo; el resultado se lee como un recibo. */
+:root{--bg:#F4F6F3;--surface:#FFFFFF;--fg:#0E2A2B;--muted:#4D6465;--line:#D5DDD9;--accent:#D9480F;--accent-fg:#FFFFFF;--ok:#2B8A3E;--mid:#9A6700;--bad:#C92A2A;--soft:#E9EFEB;
+--display:'Bricolage Grotesque','Trebuchet MS',sans-serif;--body:'Figtree',system-ui,sans-serif;--mono:'IBM Plex Mono',ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0B1617;--surface:#122324;--fg:#E7EFEC;--muted:#9BB0AD;--line:#244041;--accent:#FF8A4C;--accent-fg:#1A0B03;--ok:#5FCB77;--mid:#E3B341;--bad:#FF7B7B;--soft:#183032;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0B1617;--surface:#122324;--fg:#E7EFEC;--muted:#9BB0AD;--line:#244041;--accent:#FF8A4C;--accent-fg:#1A0B03;--ok:#5FCB77;--mid:#E3B341;--bad:#FF7B7B;--soft:#183032;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.55 var(--body);padding-block:24px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:760px;margin:0 auto}
+h1,h2,h3{font-family:var(--display);line-height:1.15;text-wrap:balance;margin:0}
+h1{font-size:clamp(1.9rem,5vw,2.6rem);font-weight:800}
+h2{font-size:1.35rem;font-weight:700}
+p{margin:0}
+.eyebrow{font:500 .78rem var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.lead{color:var(--muted);max-width:60ch;margin-top:12px}
+.head{display:grid;gap:10px;margin-bottom:28px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:560px){.grid2{grid-template-columns:1fr}}
+label.f{display:grid;gap:6px;font-weight:600;font-size:.9rem}
+input[type=text],textarea{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
+textarea{min-height:88px;resize:vertical}
+input:focus-visible,textarea:focus-visible,button:focus-visible,.opt:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
+.area{margin-top:28px;display:grid;gap:14px}
+.area-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.area-h span{font:500 .8rem var(--mono);color:var(--muted)}
+.q{display:grid;gap:10px}
+.q p{font-weight:600}
+.opts{display:grid;gap:8px}
+.opt{display:flex;gap:10px;align-items:flex-start;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 13px;cursor:pointer;min-height:44px}
+.opt:hover{border-color:var(--accent)}
+.opt:has(input:checked){border-color:var(--accent);background:var(--soft);box-shadow:inset 3px 0 0 var(--accent)}
+.opt input{margin-top:4px;accent-color:var(--accent);flex:none}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line);margin-bottom:6px}
+.bar div{height:6px;background:var(--line);border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+.bar small{display:block;font:500 .78rem var(--mono);color:var(--muted);margin-bottom:6px}
+.btn{font:700 1rem var(--body);background:var(--accent);color:var(--accent-fg);border:0;border-radius:10px;padding:14px 22px;cursor:pointer;min-height:48px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.btn.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:24px}
+.hint{color:var(--muted);font-size:.9rem}
+#res{margin-top:36px;display:grid;gap:18px}
+.rank{display:grid;gap:12px}
+.row{display:grid;grid-template-columns:minmax(0,11rem) 1fr auto;gap:12px;align-items:center}
+@media (max-width:560px){.row{grid-template-columns:1fr auto}.row .track{grid-column:1/-1;order:3}}
+.track{height:12px;background:var(--soft);border-radius:8px;overflow:hidden}
+.track i{display:block;height:100%;border-radius:8px}
+.pill{font:600 .75rem var(--mono);padding:3px 9px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+.alto{color:var(--bad)}.medio{color:var(--mid)}.bajo{color:var(--ok)}
+.fill-alto{background:var(--bad)}.fill-medio{background:var(--mid)}.fill-bajo{background:var(--ok)}
+.fix{display:grid;gap:8px}
+.fix h3{font-size:1.1rem}
+.fix ul{margin:0;padding-left:1.1rem;display:grid;gap:4px}
+.fix .tag{font:500 .75rem var(--mono);color:var(--muted)}
+.ticket{font:400 .85rem/1.5 var(--mono);background:var(--surface);border:1px dashed var(--line);border-radius:6px;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow:auto}
+.note{font-size:.85rem;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <header class="head">
+    <p class="eyebrow">Abasto Cloud · diagnóstico gratuito</p>
+    <h1>¿Dónde se te va el tiempo y la plata en tu abasto?</h1>
+    <p class="lead">Son 14 preguntas sobre cómo trabajas hoy, sin tecnicismos. Al final te mostramos en qué parte del día a día tienes el mayor cuello de botella y qué haría el sistema ahí. Toma unos 4 minutos.</p>
+  </header>
+
+  <section class="card" aria-labelledby="t-datos">
+    <h2 id="t-datos" style="margin-bottom:14px">Tu negocio</h2>
+    <div class="grid2">
+      <label class="f" for="nombre">Tu nombre<input id="nombre" type="text" autocomplete="name"></label>
+      <label class="f" for="negocio">Nombre del abasto<input id="negocio" type="text" autocomplete="organization"></label>
+      <label class="f" for="zona">Ciudad y zona<input id="zona" type="text" placeholder="Ej.: Valencia, Naguanagua"></label>
+      <label class="f" for="cajas">Cuántas personas cobran en caja<input id="cajas" type="text" inputmode="numeric" placeholder="Ej.: 2"></label>
+    </div>
+  </section>
+
+  <div class="bar" role="status" aria-live="polite"><small id="prog-t">0 de 14 respondidas</small><div><i id="prog"></i></div></div>
+  <form id="form" autocomplete="off"></form>
+
+  <section class="area">
+    <h2>Tu rutina, con tus palabras</h2>
+    <div class="card" style="display:grid;gap:14px">
+      <label class="f" for="rutina">Cuéntanos tu día: qué haces al abrir, durante las ventas y al cerrar<textarea id="rutina" placeholder="Ej.: Abro a las 7, anoto la tasa en un papel, cobro con calculadora, al cerrar cuento los billetes…"></textarea></label>
+      <label class="f" for="dolor">¿Qué es lo que más te quita el sueño del negocio?<textarea id="dolor" placeholder="Lo que sea: faltantes, la caja, el fiado, el tiempo que pierdes…"></textarea></label>
+    </div>
+  </section>
+
+  <div class="actions">
+    <button class="btn" id="ver" type="button" disabled>Ver mi diagnóstico</button>
+    <span class="hint" id="falta"></span>
+  </div>
+
+  <section id="res" hidden aria-live="polite"></section>
+</main>
+
+<script>
+// Número de WhatsApp que recibe el resumen, con código de país y sin signos (ej.: 584121234567). Vacío = solo se ofrece copiar el resumen.
+const WA = '584242356203';
+
+const AREAS = {
+  precios:{n:'Precios y tasa del día',
+    pasa:'Cada cambio de tasa obliga a revisar precios y a cobrar en bolívares con cuentas a mano. Un precio viejo o una tasa vieja se paga con ganancia.',
+    fix:['Tasa del BCV que se trae sola al abrir el día y se actualiza durante la jornada','Precios en dólares con el equivalente en bolívares calculado por el sistema, sin calculadora','Precio fijo o por margen: si cambia el costo, el precio se recalcula','Ticket en bolívares con la tasa a la que se vendió']},
+  caja:{n:'Caja y cierre del día',
+    pasa:'Sin un cierre por medio de pago, una diferencia no se puede explicar: no se sabe si fue vuelto mal dado, un pago móvil sin referencia o un faltante.',
+    fix:['Turnos de caja con fondo inicial y cierre por moneda y por medio de pago','Pago mixto (dólares, bolívares, pago móvil, punto, Cashea) con la referencia obligatoria','Vuelto registrado en la moneda en que se entrega','Cada cajero con su usuario y sus permisos']},
+  inventario:{n:'Inventario y faltantes',
+    pasa:'Si el estante vacío es la alerta, ya se perdió la venta. Y sin conteos, la existencia del sistema (o del cuaderno) se aleja de la real.',
+    fix:['Existencia que baja sola con cada venta y sube con cada compra','No deja vender lo que no hay: no existe inventario negativo','Alertas de mínimos y de productos por reponer','Conteos cíclicos con plan diario y ajustes autorizados, con historial de cada movimiento']},
+  margen:{n:'Costos y ganancia por producto',
+    pasa:'Si el costo no está al día, el margen es un cálculo a ojo y hay productos que se venden por debajo de lo que costó reponerlos.',
+    fix:['Costo promedio por producto que se recalcula con cada compra','Margen calculado sobre el precio de venta (costo 5,90 con margen de 30 % da 8,43)','Aviso de precios por debajo del costo al cargar o importar productos','Valor de la mercancía en inventario a la vista']},
+  credito:{n:'Fiado y cuentas por cobrar',
+    pasa:'El fiado en un cuaderno se olvida, se discute y se acumula. Lo que no se ve vencer no se cobra.',
+    fix:['Crédito por cliente con límite y días de plazo','Facturas por cobrar con vencimiento y abonos parciales','Historial de cuentas por cobrar y estado de cuenta del cliente','Mensaje de cobro listo para enviar por WhatsApp']},
+  compras:{n:'Compras y proveedores',
+    pasa:'Cuando las facturas de proveedores no se registran, no se sabe cuánto se debe, a quién y cuándo, ni a qué costo entró cada mercancía.',
+    fix:['Órdenes de compra y recepción de mercancía con diferencias','Cuentas por pagar con vencimiento y pagos desde la cuenta que toque','Unidad de compra (caja, bulto) convertida a unidad de venta','Carga inicial del inventario desde Excel con revisión fila por fila']},
+  pedidos:{n:'Pedidos, delivery y Cashea',
+    pasa:'Los pedidos por WhatsApp anotados a mano se pierden o se arman mal, y lo financiado por Cashea queda sin conciliar hasta que alguien lo reclama.',
+    fix:['App de clientes con QR propio: el cliente arma el pedido y reporta su pago','Orden de preparación con escaneo y app para el repartidor','Cashea con inicial y monto financiado, liquidación semanal y comisión registrada como gasto','Venta al detal y al mayor con descuento por unidad de compra']},
+  control:{n:'Control cuando no estás en el local',
+    pasa:'Si solo ves el negocio estando ahí, dependes de lo que te cuenten y descubres los problemas tarde.',
+    fix:['Sistema en la nube: ventas, caja e inventario desde cualquier dispositivo con internet','Balance, flujo de caja y gastos por período','Bitácora de quién hizo qué y respaldo diario automático','Usuarios con roles y permisos distintos']}
+};
+const Q = [
+ {a:'precios',q:'¿Cómo cambias tus precios cuando sube la tasa?',o:[['Reviso producto por producto, a mano',3],['Tengo una lista (Excel o cuaderno) que actualizo cada tanto',2],['Casi no los cambio',3],['Mi sistema los recalcula solo',0]]},
+ {a:'precios',q:'¿Con qué tasa cobras en bolívares?',o:[['Con la que me acuerdo o la que me dice alguien',3],['La consulto cada mañana y la anoto',2],['La calcula el sistema con la tasa del día',0]]},
+ {a:'caja',q:'Cuando cierras la caja, ¿cuadra?',o:[['Casi siempre hay diferencia y no sé explicarla',3],['A veces cuadra, a veces no',2],['No hago un cierre formal',3],['Cuadra y sé de dónde sale cada monto',0]]},
+ {a:'caja',q:'Al final del día, ¿sabes cuánto entró por cada medio de pago (efectivo en dólares, bolívares, pago móvil, punto)?',o:[['No, solo veo el total',3],['Lo averiguo revisando el banco y contando billetes',2],['Sí, lo veo ya separado',0]]},
+ {a:'inventario',q:'¿Cómo te enteras de qué se está acabando?',o:[['Cuando veo el estante vacío o un cliente lo pide',3],['Reviso con un cuaderno o Excel',2],['El sistema me avisa por mínimos',0]]},
+ {a:'inventario',q:'¿Cuándo fue la última vez que contaste todo el inventario?',o:[['Nunca o hace más de 6 meses',3],['Hace entre 1 y 6 meses',2],['Cuento de forma regular y lo comparo con el sistema',0]]},
+ {a:'inventario',q:'¿Vendes a veces algo que el sistema (o tu registro) dice que no tienes?',o:[['Sí, con frecuencia',3],['De vez en cuando',2],['No, o no llevo registro',2],['No, el sistema no me deja',0]]},
+ {a:'margen',q:'¿Sabes cuánto ganas por cada producto?',o:[['No, vendo con el precio que se usa en la zona',3],['A ojo, con costos que ya cambiaron',2],['Sí, con el costo actualizado en cada compra',0]]},
+ {a:'credito',q:'¿Das fiado?',o:[['No doy fiado',0],['Sí, lo anoto en un cuaderno',3],['Sí, en Excel',2],['Sí, con un registro por cliente y fecha de vencimiento',1]]},
+ {a:'credito',q:'¿Sabes cuánto te deben hoy y desde cuándo?',o:[['No con exactitud',3],['Más o menos',2],['Sí, y veo lo vencido',0],['No aplica',0]]},
+ {a:'compras',q:'Cuando llega mercancía de un proveedor, ¿qué haces con la factura?',o:[['Reviso y la guardo, pero no la registro',3],['Registro lo que debo en un cuaderno o Excel',2],['La registro y actualizo existencia y costos',0]]},
+ {a:'pedidos',q:'¿Recibes pedidos por WhatsApp o haces delivery?',o:[['Sí, los anoto a mano y los armo a ojo',3],['Sí, tengo un proceso medio ordenado',1],['No ofrezco pedidos',0],['Sí, con una app o catálogo propio',0]]},
+ {a:'pedidos',q:'¿Aceptas Cashea u otro financiamiento?',o:[['Sí, y no sé bien cuánto me deben de eso',3],['Sí, y lo anoto aparte',2],['Sí, y lo concilio cada semana',0],['No lo acepto',1]]},
+ {a:'control',q:'Si no estás en el local, ¿puedes ver las ventas del día desde tu teléfono?',o:[['No, tengo que estar ahí',3],['Me mandan un reporte o una foto',2],['Sí, en tiempo real',0]]}
+];
+const $ = (id) => document.getElementById(id);
+const form = $('form');
+let n = 0;
+Object.keys(AREAS).forEach((k) => {
+  const qs = Q.filter((x) => x.a === k);
+  const sec = document.createElement('section'); sec.className = 'area';
+  sec.innerHTML = `<div class="area-h"><h2>${AREAS[k].n}</h2><span>${qs.length} pregunta${qs.length > 1 ? 's' : ''}</span></div>` + qs.map((x) => {
+    const i = Q.indexOf(x); n++;
+    return `<div class="card q" role="radiogroup" aria-labelledby="q${i}"><p id="q${i}">${x.q}</p><div class="opts">${x.o.map((o, j) => `<label class="opt" for="q${i}o${j}"><input type="radio" id="q${i}o${j}" name="q${i}" value="${o[1]}">${o[0]}</label>`).join('')}</div></div>`;
+  }).join('');
+  form.appendChild(sec);
+});
+const answered = () => Q.filter((_, i) => form.querySelector(`input[name="q${i}"]:checked`)).length;
+function progreso() {
+  const a = answered();
+  $('prog').style.width = (a / Q.length * 100) + '%'; $('prog-t').textContent = `${a} de ${Q.length} respondidas`;
+  $('ver').disabled = a < Q.length; $('falta').textContent = a < Q.length ? `Faltan ${Q.length - a} por responder` : '';
+}
+form.addEventListener('change', progreso); progreso();
+
+const nivel = (p) => p >= 0.67 ? ['alto', 'Cuello de botella'] : p >= 0.34 ? ['medio', 'Fuga moderada'] : ['bajo', 'Bajo control'];
+let resumen = '';
+function calcular() {
+  const res = Object.keys(AREAS).map((k) => {
+    const qs = Q.map((x, i) => ({ x, i })).filter((o) => o.x.a === k);
+    const s = qs.reduce((t, o) => t + Number(form.querySelector(`input[name="q${o.i}"]:checked`).value), 0);
+    return { k, p: s / (qs.length * 3) };
+  }).sort((a, b) => b.p - a.p);
+  const global = res.reduce((t, r) => t + r.p, 0) / res.length;
+  const prioridad = global >= 0.55 ? 'ALTA' : global >= 0.3 ? 'MEDIA' : 'BAJA';
+  const top = res.filter((r) => r.p >= 0.34).slice(0, 3);
+  const out = $('res'); out.hidden = false;
+  const titulo = top.length ? `Tu mayor cuello de botella: ${AREAS[top[0].k].n.toLowerCase()}` : 'Tu negocio ya está bastante ordenado';
+  out.innerHTML = `<h2 style="font-size:1.6rem">${titulo}</h2>
+    <div class="card rank">${res.map((r) => { const [c, t] = nivel(r.p); return `<div class="row"><b>${AREAS[r.k].n}</b><div class="track" aria-hidden="true"><i class="fill-${c}" style="width:${Math.max(6, Math.round(r.p * 100))}%"></i></div><span class="pill ${c}">${t}</span></div>`; }).join('')}</div>
+    ${top.map((r, i) => `<div class="card fix"><span class="tag">PUNTO ${i + 1} DE ${top.length}</span><h3>${AREAS[r.k].n}</h3><p>${AREAS[r.k].pasa}</p><p><b>Qué haría Abasto Cloud aquí</b></p><ul>${AREAS[r.k].fix.map((f) => `<li>${f}</li>`).join('')}</ul></div>`).join('')}
+    ${top.length ? '' : '<div class="card"><p>Casi todas tus respuestas apuntan a un control sólido. Aun así, hay tiempo que se puede ahorrar: escríbenos y lo revisamos juntos.</p></div>'}
+    <div class="card" style="display:grid;gap:12px"><h3>Envíanos tu resultado</h3><p class="hint">Con este resumen podemos preparar una prueba de 30 días con tu inventario y tus prioridades.</p><div class="ticket" id="tk" tabindex="0"></div>
+    <div class="actions" style="margin:0"><button class="btn" id="copiar" type="button">Copiar resumen</button><a class="btn sec" id="wa" target="_blank" rel="noopener" hidden>Enviar por WhatsApp</a><button class="btn sec" id="otra" type="button">Hacerlo de nuevo</button></div><p class="note" id="cmsg" role="status"></p></div>
+    <p class="note">Este diagnóstico es una guía basada en lo que respondiste, no una auditoría. Abasto Cloud es un sistema de gestión y su ticket es un documento no fiscal; no reemplaza la máquina fiscal ni las obligaciones tributarias del negocio.</p>`;
+  const v = (id) => $(id).value.trim() || '—';
+  resumen = ['DIAGNÓSTICO ABASTO CLOUD', '--------------------------',
+    `Negocio: ${v('negocio')}`, `Contacto: ${v('nombre')}`, `Zona: ${v('zona')}`, `Personas en caja: ${v('cajas')}`, '',
+    `Prioridad: ${prioridad} (nivel general ${Math.round(global * 100)} %)`, 'Áreas, de mayor a menor riesgo:',
+    ...res.map((r) => `  ${String(Math.round(r.p * 100)).padStart(3)} %  ${AREAS[r.k].n} (${nivel(r.p)[1]})`), '',
+    'Su rutina:', v('rutina'), '', 'Lo que más le preocupa:', v('dolor'), '', 'Quiero probar Abasto Cloud 30 días.'].join('\n');
+  $('tk').textContent = resumen;
+  if (WA) { const a = $('wa'); a.hidden = false; a.href = `https://wa.me/${WA}?text=${encodeURIComponent(resumen)}`; }
+  $('copiar').onclick = async () => {
+    try { await navigator.clipboard.writeText(resumen); $('cmsg').textContent = 'Resumen copiado. Pégalo en un mensaje de WhatsApp.'; }
+    catch { const r = document.createRange(); r.selectNodeContents($('tk')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $('cmsg').textContent = 'Selecciona y copia el texto de arriba.'; }
+  };
+  $('otra').onclick = () => { form.reset(); ['nombre', 'negocio', 'zona', 'cajas', 'rutina', 'dolor'].forEach((id) => { $(id).value = ''; }); out.hidden = true; progreso(); scrollTo({ top: 0, behavior: 'smooth' }); };
+  out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+$('ver').addEventListener('click', calcular);
+</script>
+</body>
+</html>
