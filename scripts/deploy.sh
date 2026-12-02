@@ -50,9 +50,11 @@ fi
 echo "[deploy] $(date -Is) $RAIZ -> origin/main (modo $MODO)"
 
 [ -f "$RAIZ/.env" ] || { echo "[deploy] Falta $RAIZ/.env (PORT, DATA_DIR, claves...)" >&2; exit 1; }
+chmod 600 "$RAIZ/.env"
+chmod 600 "$RAIZ/data/"*.txt 2>/dev/null || true
 
 # Puerto: del .env (obligatorio tenerlo), salvo que se pase PORT en el entorno.
-PUERTO_ENV="$(grep -E '^[[:space:]]*PORT=' "$RAIZ/.env" | tail -1 | cut -d= -f2- | tr -d '[:space:]')"
+PUERTO_ENV="$(grep -E '^[[:space:]]*PORT=' "$RAIZ/.env" | tail -1 | cut -d= -f2- | tr -d '[:space:]"'\''')"
 PUERTO="${PORT:-${PUERTO_ENV:-8080}}"
 
 git fetch --quiet origin
@@ -89,4 +91,7 @@ for _ in $(seq 1 30); do
 done
 
 echo "[deploy] ERROR: /api/health no respondió tras el rearranque" >&2
+if [ "$MODO" = "systemd" ]; then
+  journalctl -u abasto -n 20 --no-pager >&2 || true
+fi
 exit 1
