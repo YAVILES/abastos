@@ -6,6 +6,30 @@ reconocimiento de productos por foto y una plataforma multiempresa con licencias
 Sigue el diseño de la conversación de Codex (`..\conversacion_crear_sistema_de_inventarios.md`)
 y los 18 documentos en `Documents\Codex\2026-07-03\n\outputs`.
 
+## Reglas obligatorias de Git y Despliegue (Humanos e IA)
+
+> **IMPORTANTE — LECTURA OBLIGATORIA ANTES DE HACER COMMITS O PUSH:**
+> Estas reglas aplican por igual a desarrolladores y a cualquier asistente de IA que trabaje en este repositorio.
+
+1. **PROHIBIDO subir cambios directo a `main`:**
+   - **Nunca** hagas `git commit` directamente sobre `main`, ni `git push origin main`, ni `git push --force`, ni mezcles localmente en `main` para hacer push.
+   - `main` es la rama de producción. Un push directo a `main` no dispara despliegue y rompe el flujo de revisión.
+2. **Todo cambio va en una rama nueva:**
+   - Crea siempre una rama desde `main` actualizado:
+     ```bash
+     git checkout main && git pull origin main
+     git checkout -b feat/descripcion-corta   # o fix/..., chore/...
+     ```
+3. **Pruebas obligatorias antes de subir:**
+   - Ejecuta `npm test` (requiere Node `>= 22.13`) y verifica que pasen todos los bloques antes de hacer `push`.
+4. **Pull Request y aprobación manual obligatoria:**
+   - Sube tu rama (`git push -u origin <rama>`) y abre un **Pull Request** hacia `main`.
+   - El workflow `.github/workflows/ci.yml` validará `npm test` en el PR.
+   - El PR requiere **aprobación manual (`Approve`)** antes de mezclarse; `.github/workflows/deploy.yml` bloquea automáticamente el despliegue si el PR se mezcla sin aprobación.
+   - **Las IAs tienen estrictamente prohibido** hacer `merge` de PRs, aprobar PRs, o disparar despliegues (`workflow_dispatch`) por su cuenta sin confirmación explícita del usuario.
+5. **Archivos sensibles:**
+   - **Nunca** subas `.env`, `data/`, bases `.db`, ni archivos `*_ACCESO.txt`.
+
 ## Arrancar
 
 Requiere Node.js 22.13 o superior (usa `node:sqlite`). La única dependencia es el SDK de Anthropic (solo se usa para el
