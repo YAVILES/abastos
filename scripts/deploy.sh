@@ -14,7 +14,7 @@ set -euo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$RAIZ"
 
-exec 9>/tmp/abasto-deploy.lock
+exec 9>"/tmp/abasto-deploy-$(id -u).lock"
 flock -n 9 || { echo "[deploy] Ya hay un despliegue en curso, saliendo"; exit 1; }
 
 MODO="${ABASTO_DEPLOY_MODO:-auto}"
