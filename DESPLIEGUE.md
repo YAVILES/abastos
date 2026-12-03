@@ -178,28 +178,53 @@ La app no usa websockets (la app del repartidor consulta cada 10 segundos), así
 configurar `Upgrade`. El HTTPS es necesario para la app de clientes y la cámara en el celular.
 `TRUST_PROXY=1` solo tiene sentido con este proxy delante, como está en el `.env` de arriba.
 
-### 4. Automático desde GitHub
+### 4. Automático desde GitHub (con aprobación manual de PR)
 
-El workflow `.github/workflows/deploy.yml` corre `npm test` y, si pasan, entra por SSH al VPS y
-ejecuta `scripts/deploy.sh`. Define en el repo (Settings › Secrets and variables › Actions):
+- `.github/workflows/ci.yml` corre `npm test` en cada Pull Request dirigido a `main`.
+- `.github/workflows/deploy.yml` solo despliega cuando un Pull Request se mezcla en `main` **y tiene al menos una aprobación manual (`APPROVED`)** (o cuando se lanza manualmente con **Run workflow**). Un `push` directo a `main` no dispara despliegue, y si un PR se mezcla sin aprobación, el job `verificar-pr` bloquea el despliegue.
+
+Define en el repo (Settings › Secrets and variables › Actions):
 
 | Secreto | Contenido |
 |---|---|
 | `VPS_HOST` | IP o dominio del VPS |
-| `VPS_USER` | usuario SSH (root, o uno con permisos para `systemctl restart abasto` o docker) |
+| `VPS_USER` | usuario SSH dedicado (ej. `abasto`, sin `root`) |
 | `VPS_SSH_KEY` | llave privada SSH (la pública va en `~/.ssh/authorized_keys` del VPS) |
 | `VPS_PORT` | opcional, 22 por defecto |
 
-Desde entonces, cada push a `main` (o **Run workflow** a mano) despliega si las pruebas pasan.
+### 5. Ejecutar servicio y deploy sin `root` (recomendado en VPS compartido)
 
-**Si prefieres sin GitHub Actions:** un cron que pregunta por cambios cada minuto
-(`crontab -e`: `* * * * * cd /opt/abastos && git fetch --quiet origin main && [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ] && bash scripts/deploy.sh >> /var/log/abasto-deploy.log 2>&1`),
-o un webhook (`apt install webhook`) apuntando a `https://tuabasto.com/hooks/...` detrás de Caddy.
+1. Instala Node 22 a nivel de sistema (`/usr/bin/node`, fuera de `/root/.nvm`).
+2. Crea el usuario dedicado y asigna permisos sobre `/opt/abastos`:
+   ```bash
+   useradd -r -m -s /bin/bash abasto
+   chown -R abasto:abasto /opt/abastos
+   chmod 600 /opt/abastos/.env
+   ```
+3. Agrega `User=abasto` en `[Service]` de `/etc/systemd/system/abasto.service` (con `ExecStart=/usr/bin/node --no-warnings server.js`), recarga y reinicia:
+   ```bash
+   systemctl daemon-reload && systemctl restart abasto
+   ```
+4. Permite que `abasto` reinicie únicamente su servicio sin contraseña (`/etc/sudoers.d/abasto`):
+   ```
+   abasto ALL=(root) NOPASSWD: /bin/systemctl restart abasto, /bin/journalctl -u abasto *
+   ```
+5. Cambia el secreto `VPS_USER` en GitHub a `abasto` y mueve tu clave pública SSH a `/home/abasto/.ssh/authorized_keys`.
 
-### 5. Respaldos
+### 6. Respaldos externos
 
-Una copia diaria con cron fuera del VPS (`rsync`/`rclone` de `data/respaldos/`), porque los
-respaldos del sistema quedan en el mismo disco. Mantén **una sola instancia**: la base es SQLite.
+El sistema guarda copias diarias en `data/respaldos/`, pero siguen en el mismo disco del VPS. Usa `scripts/respaldo-externo.sh` con `rclone` (ej. Backblaze B2, Cloudflare R2 o S3):
+
+```bash
+apt install -y rclone
+rclone config   # crea un remoto, por ejemplo "b2"
+```
+
+Agrega al `crontab` (a las 04:00, después del respaldo interno de las 03:37):
+```
+0 4 * * * RCLONE_DEST="b2:abastos-respaldos" bash /opt/abastos/scripts/respaldo-externo.sh >> /var/log/abasto-backup.log 2>&1
+```
+Mantén **una sola instancia**: la base es SQLite.
 
 ## Variables de entorno
 

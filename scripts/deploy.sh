@@ -57,30 +57,39 @@ chmod 600 "$RAIZ/data/"*.txt 2>/dev/null || true
 PUERTO_ENV="$(grep -E '^[[:space:]]*PORT=' "$RAIZ/.env" | tail -1 | cut -d= -f2- | tr -d '[:space:]"'\''')"
 PUERTO="${PORT:-${PUERTO_ENV:-8080}}"
 
+PREV_COMMIT="$(git rev-parse HEAD)"
 git fetch --quiet origin
 git checkout --quiet main
 git reset --hard --quiet origin/main
 
-case "$MODO" in
-  docker)
-    docker build --quiet -t abasto-cloud .
-    docker rm -f abasto >/dev/null 2>&1 || true
-    docker run -d --name abasto --restart unless-stopped \
-      -p "127.0.0.1:$PUERTO:$PUERTO" \
-      -v "$RAIZ/data:/data" \
-      --env-file "$RAIZ/.env" \
-      abasto-cloud
-    ;;
-  systemd)
-    rm -rf node_modules          # instalación limpia: evita node_modules de otro npm/versión
-    npm ci --omit=dev
-    systemctl restart abasto
-    ;;
-  *)
-    echo "[deploy] Modo desconocido: $MODO" >&2
-    exit 1
-    ;;
-esac
+aplicar_servicio() {
+  case "$MODO" in
+    docker)
+      docker build --quiet -t abasto-cloud .
+      docker rm -f abasto >/dev/null 2>&1 || true
+      docker run -d --name abasto --restart unless-stopped \
+        -p "127.0.0.1:$PUERTO:$PUERTO" \
+        -v "$RAIZ/data:/data" \
+        --env-file "$RAIZ/.env" \
+        abasto-cloud
+      ;;
+    systemd)
+      rm -rf node_modules          # instalación limpia: evita node_modules de otro npm/versión
+      npm ci --omit=dev
+      if [ "$(id -u)" -eq 0 ]; then
+        systemctl restart abasto
+      else
+        sudo -n systemctl restart abasto
+      fi
+      ;;
+    *)
+      echo "[deploy] Modo desconocido: $MODO" >&2
+      exit 1
+      ;;
+  esac
+}
+
+aplicar_servicio
 
 for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:$PUERTO/api/health" >/dev/null 2>&1; then
@@ -92,6 +101,16 @@ done
 
 echo "[deploy] ERROR: /api/health no respondió tras el rearranque" >&2
 if [ "$MODO" = "systemd" ]; then
-  journalctl -u abasto -n 20 --no-pager >&2 || true
+  if [ "$(id -u)" -eq 0 ]; then
+    journalctl -u abasto -n 20 --no-pager >&2 || true
+  else
+    sudo -n journalctl -u abasto -n 20 --no-pager >&2 || true
+  fi
+fi
+NEW_COMMIT="$(git rev-parse HEAD)"
+if [ "$PREV_COMMIT" != "$NEW_COMMIT" ]; then
+  echo "[deploy] Revirtiendo a $PREV_COMMIT..." >&2
+  git reset --hard --quiet "$PREV_COMMIT"
+  aplicar_servicio || true
 fi
 exit 1

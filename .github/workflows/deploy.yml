@@ -1,7 +1,11 @@
 name: Pruebas y despliegue
 
+# Solo despliega cuando un Pull Request es mezclado a main (con aprobación previa)
+# o cuando se ejecuta manualmente vía workflow_dispatch.
+# Los push directos a main NO disparan este workflow.
 on:
-  push:
+  pull_request:
+    types: [closed]
     branches: [main]
   workflow_dispatch:
 
@@ -9,11 +13,47 @@ concurrency:
   group: despliegue-vps
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
+  verificar-pr:
+    name: Verificar aprobación del PR
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comprobar aprobación manual del PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            if (context.eventName === 'workflow_dispatch') {
+              core.info(`Despliegue manual iniciado por ${context.actor}.`);
+              return;
+            }
+            const prNumber = context.payload.pull_request.number;
+            const { data: reviews } = await github.rest.pulls.listReviews({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+            });
+            const approved = reviews.some((r) => r.state === 'APPROVED');
+            if (!approved) {
+              core.setFailed(
+                `El PR #${prNumber} fue mezclado a main sin aprobación manual (APPROVED). ` +
+                `Despliegue bloqueado. Obtén una aprobación o usa workflow_dispatch si es una emergencia.`
+              );
+              return;
+            }
+            core.info(`PR #${prNumber} verificado con aprobación manual.`);
+
   pruebas:
+    needs: verificar-pr
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
