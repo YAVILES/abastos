@@ -220,7 +220,7 @@ apt install -y rclone
 rclone config   # crea un remoto, por ejemplo "b2"
 ```
 
-Agrega al `crontab` (a las 04:00, después del respaldo interno de las 03:37):
+Agrega al `crontab` (a las 04:00, después del respaldo interno de las 03:37; conserva 14 días en el destino externo por defecto, configurable con `RETENCION_EXTERNA_DIAS`):
 ```
 0 4 * * * RCLONE_DEST="b2:abastos-respaldos" bash /opt/abastos/scripts/respaldo-externo.sh >> /var/log/abasto-backup.log 2>&1
 ```
