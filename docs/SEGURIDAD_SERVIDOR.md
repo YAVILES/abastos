@@ -131,6 +131,8 @@ El sistema ya hace copias verificadas dentro del servidor (carpeta `DATA_DIR/res
 
 ### 5.2 Copia externa
 
+> Ya existe `scripts/respaldo-externo.sh` (con guion, de los ingenieros): sincroniza toda la carpeta de respaldos con `rclone` y limpia lo antiguo en el destino. `scripts/respaldo_externo.sh` (con guion bajo) hace otra cosa: primero corre la auditoría y **no envía nada si una copia está dañada**, manda solo la última copia de cada empresa con su manifiesto y puede cifrarla con GPG. Pueden usarse juntos (la auditoría antes, la sincronización después) o conservar solo uno; lo importante es que alguno corra todos los días.
+
 Elegir un destino que no esté en el mismo servidor ni en la misma cuenta de hosting:
 
 ```bash
