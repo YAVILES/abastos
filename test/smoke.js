@@ -717,7 +717,7 @@ let n = 0; const paso = (t) => console.log(`  ${String(++n).padStart(2, '0')}. $
     assert.equal(nuevo.codigo, 'auditor_interno');
     await falla(api('POST', '/api/roles', { nombre: 'Auditor interno' }), 409);
     const u = await ok(api('POST', '/api/usuarios', { nombre: 'Aud', usuario: 'auditor1', clave: 'auditor123', rol: 'auditor_interno' }));
-    await falla(api('POST', '/api/usuarios', { nombre: 'X', usuario: 'x1', clave: 'xxxxxx1', rol: 'inventado' }), 400, /Rol/);
+    await falla(api('POST', '/api/usuarios', { nombre: 'X', usuario: 'x1', clave: 'xxxxxxx1', rol: 'inventado' }), 400, /Rol/);
     await falla(api('DELETE', '/api/roles/auditor_interno'), 409, /usuarios/);
     await falla(api('DELETE', '/api/roles/cajero'), 400, /base/);
     await ok(api('PUT', '/api/usuarios/' + u.id, { rol: 'vendedor', activo: false }));
@@ -873,6 +873,56 @@ let n = 0; const paso = (t) => console.log(`  ${String(++n).padStart(2, '0')}. $
     await falla(venta(1, 80, 'CSH-3'), 409, /no está activado/);
   }
 
+  paso('balanza: etiquetas de peso variable en el punto de venta, código PLU del producto y consulta de precios');
+  {
+    const Bal = require('../balanza');
+    const etiq = (plu, valor) => { const d = '2' + String(plu).padStart(6, '0') + String(valor).padStart(5, '0'); return d + Bal.digitoEan13(d); };
+    // El producto se enlaza con la balanza por su PLU (sin ceros a la izquierda, sin repetirse)
+    const carne = (await ok(api('POST', '/api/productos', { nombre: 'Carne molida', unidad_venta: 'kg', costo_usd: 7, precio_usd: 11.4, stock_inicial: 20, plu: '0900003' }))).id;
+    assert.equal((await ok(api('GET', '/api/productos/' + carne))).plu, '900003', 'el PLU se guarda sin ceros a la izquierda');
+    await falla(api('POST', '/api/productos', { nombre: 'Otra carne', unidad_venta: 'kg', costo_usd: 7, precio_usd: 9, plu: '900003' }), 409, /ya pertenece/);
+    await falla(api('POST', '/api/productos', { nombre: 'PLU malo', costo_usd: 1, precio_usd: 2, plu: '9A0' }), 400, /solo números/);
+    // Dos pesadas del mismo producto: códigos distintos, mismo producto, distinta cantidad
+    const e1 = await ok(api('GET', '/api/productos/barra/' + etiq(900003, 1190)));
+    const e2 = await ok(api('GET', '/api/productos/barra/' + etiq(900003, 2508)));
+    assert.equal(e1.id, carne); assert.equal(e2.id, carne);
+    assert.equal(e1.etiqueta.monto_usd, 11.9); assert.equal(e2.etiqueta.monto_usd, 25.08);
+    assert.ok(Math.abs(e1.etiqueta.cantidad - 11.9 / 11.4) < 1e-5); assert.ok(Math.abs(e2.etiqueta.cantidad - 2.2) < 1e-5);
+    assert.equal((await ok(api('GET', '/api/productos/barra/7590000000011'))).etiqueta, null, 'un código normal sigue funcionando y no trae etiqueta');
+    await falla(api('GET', '/api/productos/barra/2900003011906'), 400, /dígito de control/);
+    await falla(api('GET', '/api/productos/barra/' + etiq(777777, 100)), 404, /no está asignado/);
+    // La venta cobra exactamente lo que dice la etiqueta
+    const v = await ok(api('POST', '/api/ventas', { items: [{ producto_id: carne, cantidad: e1.etiqueta.cantidad }], pagos: [{ medio: 'efectivo', moneda: 'USD', monto: 20 }] }));
+    const vd = await ok(api('GET', '/api/ventas/' + v.id));
+    assert.equal(vd.total_usd, 11.9, 'el total de la venta es el monto de la etiqueta');
+    assert.ok(Math.abs((await ok(api('GET', '/api/productos/' + carne))).stock - (20 - e1.etiqueta.cantidad)) < 1e-9, 'el inventario baja en kilos');
+    // Parámetros de la balanza
+    await falla(api('PUT', '/api/parametros/balanza', { largo_plu: 5 }), 400, /sumar 12/);
+    await falla(api('PUT', '/api/parametros/balanza', { prefijos: '' }), 400, /prefijo/);
+    await falla(api('PUT', '/api/parametros/balanza', { valor: 'litros' }), 400, /precio|peso/);
+    await falla(api('PUT', '/api/parametros/balanza', { activa: false }, tokCajero), 403);
+    const pr = await ok(api('GET', '/api/balanza/probar?codigo=' + etiq(900003, 1190)));
+    assert.equal(pr.es_etiqueta, true); assert.equal(pr.producto.nombre, 'Carne molida'); assert.equal(pr.monto_usd, 11.9);
+    await falla(api('GET', '/api/balanza/probar?codigo=2900003011905', null, tokCajero), 403);
+    assert.equal((await ok(api('GET', '/api/parametros'))).balanza.prefijos, '2');
+    // Consulta de precio: cualquier usuario con sesión, sin venta abierta; y la pantalla de clientes sin sesión
+    const cp = await ok(api('GET', '/api/precio?q=' + etiq(900003, 1190), null, tokCajero));
+    assert.equal(cp.tipo, 'producto'); assert.equal(cp.producto.precio_usd, 11.4); assert.equal(cp.producto.etiqueta.monto_usd, 11.9); assert.ok(cp.producto.existencia > 0);
+    assert.equal((await ok(api('GET', '/api/precio?q=carne', null, tokCajero))).productos[0].nombre, 'Carne molida');
+    assert.equal((await ok(api('GET', '/api/precio?q=7599990000000', null, tokCajero))).tipo, 'no_encontrado');
+    await falla(api('GET', '/api/precio?q=carne', null, ''), 401);
+    const pub = await ok(api('GET', '/api/app/precio?q=' + etiq(900003, 1190), null, '', { 'X-Empresa': 'principal' }));
+    assert.equal(pub.tipo, 'producto'); assert.equal(pub.producto.etiqueta.monto_usd, 11.9);
+    assert.equal(pub.producto.existencia, undefined, 'la pantalla pública no muestra la existencia exacta'); assert.equal(pub.producto.disponible, true);
+    assert.equal(pub.producto.costo_usd, undefined, 'ni el costo');
+    await falla(api('GET', '/api/app/precio?q=', null, '', { 'X-Empresa': 'principal' }), 400);
+    // Las pantallas: la de clientes se sirve por código de empresa y con la política de seguridad
+    const kiosco = await fetch(base + '/precios/principal/');
+    assert.equal(kiosco.status, 200); assert.match(kiosco.headers.get('content-security-policy') || '', /script-src 'self'/);
+    assert.match(await kiosco.text(), /precios\.js/);
+    assert.equal((await fetch(base + '/precios/precios.js')).status, 200);
+    assert.equal((await fetch(base + '/precios', { redirect: 'manual' })).status, 301);
+  }
   paso('historial de cuentas por cobrar: facturas abiertas, pagadas y anuladas con sus cobros');
   {
     const h = await ok(api('GET', '/api/cxc/historial'));
@@ -1027,8 +1077,15 @@ let n = 0; const paso = (t) => console.log(`  ${String(++n).padStart(2, '0')}. $
   P.r("UPDATE empresas SET plan='propio' WHERE slug='principal'"); P.invalidar('principal');
   assert.equal((await ok(api('GET', '/api/plataforma/info', null, ''))).multi, true);
   assert.equal((await ok(api('GET', '/api/health', null, ''))).ok, true, 'la verificación de salud funciona con varias empresas');
-  const tokSur = (await ok(api('POST', '/api/login', { empresa: 'abasto-sur', usuario: 'admin', clave: nueva.admin_clave }, ''))).token;
+  const loginSur = await ok(api('POST', '/api/login', { empresa: 'abasto-sur', usuario: 'admin', clave: nueva.admin_clave }, ''));
+  const tokSur = loginSur.token;
   assert.ok(tokSur.startsWith('abasto-sur.'));
+  // la clave inicial de una empresa nueva se entrega por fuera del sistema: hay que cambiarla antes de hacer cualquier otra cosa
+  assert.equal(loginSur.usuario.cambiar_clave, true);
+  await falla(api('GET', '/api/productos', null, tokSur), 403, /cambiar tu clave/);
+  await falla(api('POST', '/api/me/clave', { actual: nueva.admin_clave, nueva: 'abc' }, tokSur), 400, /8 caracteres/);
+  await falla(api('POST', '/api/me/clave', { actual: nueva.admin_clave, nueva: 'Admin.123' }, tokSur), 400, /común/);
+  await ok(api('POST', '/api/me/clave', { actual: nueva.admin_clave, nueva: 'Sur-nueva-2026' }, tokSur));
   await falla(api('POST', '/api/login', { empresa: 'abasto-sur', usuario: 'admin', clave: 'clave-prueba-1' }, ''), 401);
   await falla(api('POST', '/api/login', { empresa: 'no-existe', usuario: 'admin', clave: 'x' }, ''), 404);
   assert.equal((await ok(api('GET', '/api/productos', null, tokSur))).length, 0, 'la empresa nueva está vacía');
@@ -1041,8 +1098,8 @@ let n = 0; const paso = (t) => console.log(`  ${String(++n).padStart(2, '0')}. $
   await falla(api('GET', '/api/app/perfil', null, regSur.token.replace('abasto-sur.', 'principal.')), 401);
 
   paso('límites del plan (usuarios y productos)');
-  await ok(api('POST', '/api/usuarios', { nombre: 'Caja', usuario: 'caja', clave: '123456', rol: 'cajero' }, tokSur));
-  await falla(api('POST', '/api/usuarios', { nombre: 'Otro', usuario: 'otro', clave: '123456', rol: 'cajero' }, tokSur), 402, /hasta 2 usuarios/);
+  await ok(api('POST', '/api/usuarios', { nombre: 'Caja', usuario: 'caja', clave: 'caja12345', rol: 'cajero' }, tokSur));
+  await falla(api('POST', '/api/usuarios', { nombre: 'Otro', usuario: 'otro', clave: 'caja12345', rol: 'cajero' }, tokSur), 402, /hasta 2 usuarios/);
   for (let i = 0; i < 3; i++) await ok(api('POST', '/api/productos', { nombre: 'Prod ' + i, precio_usd: 1 }, tokSur));
   await falla(api('POST', '/api/productos', { nombre: 'Prod 4' }, tokSur), 402, /hasta 3 productos/);
 
@@ -1165,6 +1222,113 @@ let n = 0; const paso = (t) => console.log(`  ${String(++n).padStart(2, '0')}. $
   assert.equal(rb.status, 200);
   assert.equal(Buffer.from(await rb.arrayBuffer()).subarray(0, 15).toString(), 'SQLite format 3');
   assert.equal((await fetch(base + '/api/respaldo', { headers: { Authorization: 'Bearer ' + tokCajero } })).status, 403);
+
+  paso('seguridad: comprobantes, bloqueo de cuentas, permisos por módulo, claves, cabeceras y respaldos verificados');
+  {
+    const S = require('../seguridad');
+    const { DatabaseSync } = require('node:sqlite');
+    // 1. Un comprobante que no es una imagen real no se guarda: era una puerta para ejecutar código en el navegador de quien revisa el pago
+    const pedS = await ok(api('POST', '/api/app/pedidos', { items: [{ producto_id: p1, cantidad: 1 }], entrega: 'retiro' }, ct));
+    const pagoBase = { medio_app_id: medio.id, monto: 5, banco_emisor: 'Banesco' };
+    await falla(api('POST', `/api/app/pedidos/${pedS.id}/pago`, { ...pagoBase, referencia: 'S-1', comprobante: 'data:image/png;base64,AAAA" onerror="alert(1)' }, ct), 400, /imagen/);
+    await falla(api('POST', `/api/app/pedidos/${pedS.id}/pago`, { ...pagoBase, referencia: 'S-2', comprobante: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' }, ct), 400, /imagen/);
+    await falla(api('POST', `/api/app/pedidos/${pedS.id}/pago`, { ...pagoBase, referencia: 'S-3', comprobante: 'data:image/x"><script>alert(1)</script>' }, ct), 400, /imagen/);
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    await ok(api('POST', `/api/app/pedidos/${pedS.id}/pago`, { ...pagoBase, referencia: 'S-4', comprobante: png }, ct));
+
+    // 2. Cuentas de personal: tras 5 claves malas la cuenta se bloquea aunque el intento venga de otra IP y aunque la clave sea la buena
+    await ok(api('POST', '/api/usuarios', { nombre: 'Intruso Prueba', usuario: 'intruso1', clave: 'Intruso-2026', rol: 'cajero' }));
+    for (let i = 0; i < 5; i++) await falla(api('POST', '/api/login', { usuario: 'intruso1', clave: 'mala-' + i }, '', { 'X-Forwarded-For': '198.51.100.' + i }), 401);
+    await falla(api('POST', '/api/login', { usuario: 'intruso1', clave: 'Intruso-2026' }, '', { 'X-Forwarded-For': '198.51.100.99' }), 429, /bloqueada/);
+    assert.ok(D.conEmpresa('principal', () => D.get("SELECT COUNT(*) AS n FROM auditoria WHERE accion='login_fallido' AND usuario='intruso1'").n) >= 4, 'los intentos fallidos quedan en la auditoría');
+    assert.equal(D.conEmpresa('principal', () => D.get("SELECT COUNT(*) AS n FROM auditoria WHERE accion='cuenta_bloqueada' AND usuario='intruso1'").n), 1);
+    S.limpiarFallos('staff|principal|intruso1'); S.olvidar('127.0.0.1|intruso1'); S.olvidar('::ffff:127.0.0.1|intruso1'); S.olvidar('::1|intruso1');
+    // lo mismo para el PIN de un cliente de la app
+    await ok(api('POST', '/api/app/registro', { nombre: 'Cliente Pin', telefono: '04165550000', pin: '5678' }, ''));
+    for (let i = 0; i < 5; i++) await falla(api('POST', '/api/app/login', { telefono: '04165550000', pin: '000' + i }, ''), 401);
+    await falla(api('POST', '/api/app/login', { telefono: '04165550000', pin: '5678' }, ''), 429, /bloqueada/);
+
+    // 3. Al cambiar la clave se cierran las demás sesiones de esa persona
+    const sesA = (await ok(api('POST', '/api/login', { usuario: 'intruso1', clave: 'Intruso-2026' }, ''))).token;
+    const sesB = (await ok(api('POST', '/api/login', { usuario: 'intruso1', clave: 'Intruso-2026' }, ''))).token;
+    await ok(api('GET', '/api/me', null, sesB));
+    await ok(api('POST', '/api/me/clave', { actual: 'Intruso-2026', nueva: 'Intruso-2027!' }, sesA));
+    await falla(api('GET', '/api/me', null, sesB), 401);
+    await ok(api('GET', '/api/me', null, sesA));
+    await falla(api('POST', '/api/me/clave', { actual: 'Intruso-2027!', nueva: 'Intruso-2027!' }, sesA), 400, /distinta/);
+
+    // 4. Política de claves en altas y cambios hechos por el administrador
+    await falla(api('POST', '/api/usuarios', { nombre: 'Débil', usuario: 'debil1', clave: '1234', rol: 'cajero' }), 400, /8 caracteres/);
+    await falla(api('POST', '/api/usuarios', { nombre: 'Débil', usuario: 'debil1', clave: 'Admin.123', rol: 'cajero' }), 400, /común/);
+
+    // 5. Cada rol lee solo lo que le corresponde (antes cualquier usuario con sesión podía leer cuentas, deudas y compras desde la API)
+    await ok(api('POST', '/api/usuarios', { nombre: 'Vendedora Dos', usuario: 'vend2', clave: 'vendedora-2', rol: 'vendedor' }));
+    await ok(api('POST', '/api/usuarios', { nombre: 'Supervisor Dos', usuario: 'sup2', clave: 'supervisor-2', rol: 'supervisor' }));
+    const tokVend = (await ok(api('POST', '/api/login', { usuario: 'vend2', clave: 'vendedora-2' }, ''))).token;
+    const tokSup = (await ok(api('POST', '/api/login', { usuario: 'sup2', clave: 'supervisor-2' }, ''))).token;
+    for (const ruta of ['/api/cuentas', '/api/cxp', '/api/cxp/resumen', '/api/compras', '/api/compras/analisis', '/api/ventas', '/api/inventario', '/api/abc', '/api/cashea'])
+      await falla(api('GET', ruta, null, tokVend), 403);
+    await ok(api('GET', '/api/clientes', null, tokVend)); // lo suyo sigue funcionando
+    await ok(api('GET', '/api/pedidos', null, tokVend));
+    await ok(api('GET', '/api/cuentas', null, tokCajero)); // el cajero necesita las cuentas para cobrar
+    await ok(api('GET', '/api/ventas', null, tokCajero));
+    await falla(api('GET', '/api/cxp', null, tokCajero), 403);
+    await falla(api('GET', '/api/compras', null, tokCajero), 403);
+    await ok(api('GET', '/api/cxp')); await ok(api('GET', '/api/compras')); // el administrador ve todo
+
+    // 6. La copia de la base solo la baja quien administra usuarios, y sale sin sesiones abiertas
+    await falla(api('GET', '/api/respaldo', null, tokSup), 403);
+    const rb2 = await fetch(base + '/api/respaldo', { headers: { Authorization: 'Bearer ' + token } });
+    assert.equal(rb2.status, 200);
+    const tmpDb = require('node:path').join(require('node:os').tmpdir(), 'abasto-bajada-' + Date.now() + '.db');
+    require('node:fs').writeFileSync(tmpDb, Buffer.from(await rb2.arrayBuffer()));
+    const bajada = new DatabaseSync(tmpDb, { readOnly: true });
+    assert.equal(bajada.prepare('SELECT COUNT(*) AS n FROM sesiones').get().n, 0, 'la copia descargada no trae sesiones');
+    assert.ok(bajada.prepare('SELECT COUNT(*) AS n FROM usuarios').get().n >= 3);
+    bajada.close(); require('node:fs').unlinkSync(tmpDb);
+    assert.ok(D.conEmpresa('principal', () => D.get('SELECT COUNT(*) AS n FROM sesiones').n) > 0, 'pero la base viva sí conserva las sesiones');
+
+    // 7. Cabeceras de seguridad y rutas de archivos
+    const home = await fetch(base + '/');
+    assert.equal(home.status, 200);
+    const csp = home.headers.get('content-security-policy');
+    assert.match(csp, /script-src 'self'(;|$)/); assert.match(csp, /object-src 'none'/); assert.match(csp, /frame-ancestors 'self'/);
+    assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(home.headers.get('permissions-policy'), /camera=\(self\)/);
+    assert.ok(!/<script>[^<]/.test(await home.text()), 'la página principal no lleva código dentro del HTML');
+    for (const mala of ['/..%2f..%2fpackage.json', '/%2e%2e/%2e%2e/package.json', '/..%2fpublic-secreto/x', '/%00', '/%E0%A4%A']) {
+      const st = await new Promise((r) => { const q = http.request(base + mala, { method: 'GET' }, (x) => { x.resume(); r(x.statusCode); }); q.on('error', () => r(0)); q.end(); });
+      assert.ok([400, 403, 404].includes(st), `${mala} devolvió ${st}`);
+    }
+
+    // 8. Respaldos verificados: manifiesto con huella, copia sana y detección de una copia dañada
+    const R2 = require('../respaldo');
+    R2.respaldarTodo();
+    const est = R2.estadoRespaldos();
+    assert.equal(est.empresas.length, 3); // principal, abasto-sur y la plataforma
+    for (const e of est.empresas) { assert.equal(e.verificada, true, e.empresa); assert.equal(e.con_manifiesto, true); assert.ok(e.antiguedad_horas <= 1, 'copia de hoy'); }
+    const dirP = require('node:path').join(R2.RAIZ(), 'principal'), fP = require('node:fs').readdirSync(dirP).filter((f) => f.endsWith('.db')).sort().pop();
+    const copia = require('node:path').join(dirP, fP), man = R2.leerManifiesto(copia);
+    assert.equal(man.sha256, R2.sha256(copia), 'la huella del manifiesto coincide con el archivo');
+    assert.ok(man.filas.usuarios >= 3 && man.filas.productos >= 3 && man.filas.ventas >= 1);
+    assert.equal(R2.verificarArchivo(copia).ok, true);
+    // la copia del día se renueva cuando tiene más de 6 horas (antes quedaba la del arranque y se perdía lo vendido después)
+    const hace7h = new Date(Date.now() - 7 * 3600e3); require('node:fs').utimesSync(copia, hace7h, hace7h);
+    assert.equal(R2.respaldarTodo(), 1, 'solo se renueva la copia envejecida');
+    assert.ok(Date.now() - require('node:fs').statSync(copia).mtimeMs < 60000, 'la copia del día quedó reciente');
+    assert.equal(R2.leerManifiesto(copia).sha256, R2.sha256(copia), 'y su manifiesto corresponde a la copia nueva');
+    const rota = require('node:path').join(require('node:os').tmpdir(), 'abasto-rota-' + Date.now() + '.db');
+    const bytes = Buffer.from(require('node:fs').readFileSync(copia)); bytes.fill(0xAB, 4096, 4096 + 2048);
+    require('node:fs').writeFileSync(rota, bytes);
+    assert.equal(R2.verificarArchivo(rota).ok, false, 'una copia con páginas dañadas se detecta');
+    assert.notEqual(R2.sha256(rota), man.sha256, 'y su huella ya no coincide');
+    require('node:fs').unlinkSync(rota);
+    require('node:fs').writeFileSync(rota, 'esto no es una base de datos'.repeat(50));
+    assert.equal(R2.verificarArchivo(rota).ok, false); require('node:fs').unlinkSync(rota);
+    // el panel de la plataforma muestra el estado; sin sesión de operador no
+    await falla(api('GET', '/api/plataforma/respaldos', null, ''), 401);
+    assert.equal((await ok(api('GET', '/api/plataforma/respaldos', null, tp))).empresas.length, 3);
+  }
 
   console.log(`\nOK: ${n} bloques de prueba pasaron.`);
   servidor.close(); process.exit(0);

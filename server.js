@@ -8,13 +8,19 @@ const P = require('./plataforma');
 const { rutas, permisosDe, sesionDe } = require('./routes');
 require('./plataforma_rutas');
 const { respaldarTodo } = require('./respaldo');
+const S = require('./seguridad');
 
 const PORT = Number(process.env.PORT) || 3300;
 const PUBLIC = path.join(__dirname, 'public');
-const CONFIAR_PROXY = process.env.TRUST_PROXY === '1';
+const HOST = process.env.HOST || '0.0.0.0';   // detrás de Nginx en el mismo servidor conviene HOST=127.0.0.1 para que solo el proxy llegue a la app
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
-const SEG = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN' };
+const SEG = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN',
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()',
+  ...(process.env.TRUST_PROXY === '1' || process.env.HSTS === '1' ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}) };
+// Solo se ejecuta código de la propia aplicación: un script inyectado (por ejemplo desde un comprobante de pago) no corre aunque llegue al HTML.
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; "
+  + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 
 function leerCuerpo(req) {
   return new Promise((resolve, reject) => {
@@ -35,7 +41,7 @@ function responder(res, status, obj) {
   res.writeHead(status, { ...SEG, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(obj === undefined ? null : obj));
 }
-const ipDe = (req) => (CONFIAR_PROXY && req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : req.socket.remoteAddress || '');
+const ipDe = S.ipDe;
 
 // Reglas de licencia: suspendida = cerrada; vencida (pasada la gracia) = solo lectura.
 function aplicarLicencia(lic, metodo, ruta) {
@@ -81,13 +87,16 @@ async function api(req, res, url) {
   const resultado = await D.conEmpresa(slug, async () => {
     if (ruta.scope === 'staff') {
       const ses = sesionDe(token, 'staff');
-      const u = ses && D.get('SELECT id,nombre,usuario,rol FROM usuarios WHERE id=? AND activo=1', ses.ref_id);
+      const u = ses && D.get('SELECT id,nombre,usuario,rol,cambiar_clave FROM usuarios WHERE id=? AND activo=1', ses.ref_id);
       if (!u) throw new L.HttpError(401, 'Sesión vencida: inicia sesión de nuevo');
       ctx.user = u; ctx.perms = permisosDe(u.rol);
       // un repartidor no ve ventas, clientes ni inventario: solo su API de reparto
       const soloReparto = u.rol === 'repartidor' || (ctx.perms.has('reparto.operar') && ![...ctx.perms].some((p) => p.startsWith('mod.'))); // también un rol propio que solo tenga la app de reparto
       if (soloReparto && !url.pathname.startsWith('/api/reparto/') && !['/api/me', '/api/logout', '/api/me/clave'].includes(url.pathname)) throw new L.HttpError(403, 'No tienes permiso para esta acción');
-      if (ruta.perm && !ctx.perms.has(ruta.perm)) throw new L.HttpError(403, 'No tienes permiso para esta acción');
+      // ruta.perm puede ser un permiso o una lista: basta con tener uno de la lista
+      if (ruta.perm && !(Array.isArray(ruta.perm) ? ruta.perm.some((p) => ctx.perms.has(p)) : ctx.perms.has(ruta.perm))) throw new L.HttpError(403, 'No tienes permiso para esta acción');
+      // quien debe cambiar su clave (la inicial o una restablecida) no puede hacer nada más hasta cambiarla
+      if (u.cambiar_clave && !['/api/me', '/api/logout', '/api/me/clave'].includes(url.pathname)) throw new L.HttpError(403, 'Debes cambiar tu clave antes de continuar');
     } else if (ruta.scope === 'cli') {
       const ses = sesionDe(token, 'cli');
       const c = ses && D.get('SELECT * FROM clientes WHERE id=?', ses.ref_id);
@@ -107,13 +116,15 @@ async function api(req, res, url) {
 function servirArchivo(res, archivo, cache = 'no-cache') {
   fs.readFile(archivo, (e, data) => {
     if (e) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('No encontrado'); }
-    res.writeHead(200, { ...SEG, 'Content-Type': MIME[path.extname(archivo)] || 'application/octet-stream', 'Cache-Control': cache });
+    res.writeHead(200, { ...SEG, ...(archivo.endsWith('.html') ? { 'Content-Security-Policy': CSP } : {}), 'Content-Type': MIME[path.extname(archivo)] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(data);
   });
 }
 function estatico(req, res, url) {
-  let p = decodeURIComponent(url.pathname);
-  for (const base of ['/tienda', '/plataforma', '/reparto']) if (p === base) { res.writeHead(301, { Location: base + '/' }); return res.end(); }
+  let p;
+  try { p = decodeURIComponent(url.pathname); } catch { res.writeHead(400); return res.end(); }
+  if (p.includes('\0')) { res.writeHead(400); return res.end(); }
+  for (const base of ['/tienda', '/plataforma', '/reparto', '/precios']) if (p === base) { res.writeHead(301, { Location: base + '/' }); return res.end(); }
   // Manifiesto de la app de clientes, personalizado por empresa
   if (p === '/tienda/manifest.webmanifest') {
     const slug = String(url.searchParams.get('e') || '').toLowerCase();
@@ -135,6 +146,11 @@ function estatico(req, res, url) {
     const primero = p.slice(9).split('/')[0];
     if (primero && !primero.includes('.')) p = '/reparto/index.html';
   }
+  // /precios/<codigo>/ es la pantalla de consulta de precios (lector de códigos en la tienda): lee el código de la empresa de la ruta
+  if (p.startsWith('/precios/')) {
+    const primero = p.slice(9).split('/')[0];
+    if (primero && !primero.includes('.')) p = '/precios/index.html';
+  }
   // /tienda/<codigo>/ muestra la misma app, que lee el código de la ruta
   if (p.startsWith('/tienda/')) {
     const primero = p.slice(8).split('/')[0];
@@ -142,7 +158,7 @@ function estatico(req, res, url) {
   }
   if (p.endsWith('/')) p += 'index.html';
   const archivo = path.normalize(path.join(PUBLIC, p));
-  if (!archivo.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
+  if (archivo !== PUBLIC && !archivo.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end(); }
   servirArchivo(res, archivo);
 }
 
@@ -159,6 +175,9 @@ const servidor = http.createServer(async (req, res) => {
   }
 });
 
+// Conexiones lentas o a medias (ataque tipo Slowloris) no pueden mantener sockets abiertos indefinidamente
+servidor.headersTimeout = 20000; servidor.requestTimeout = 120000; servidor.keepAliveTimeout = 5000;
+
 // Tareas periódicas por empresa: liberar reservas vencidas y limpiar sesiones.
 function tareasMinuto() {
   for (const slug of P.listaSlugs()) {
@@ -166,6 +185,7 @@ function tareasMinuto() {
     try { D.conEmpresa(slug, () => { L.barrerReservas(); D.run('DELETE FROM sesiones WHERE expira<?', D.ahora()); }); } catch (e) { console.error('Tarea', slug, e.message); }
   }
   try { P.r('DELETE FROM sesiones WHERE expira<?', new Date().toISOString()); } catch {}
+  S.podar();
 }
 
 if (require.main === module) {
@@ -173,9 +193,10 @@ if (require.main === module) {
   setInterval(tareasMinuto, 60000);
   require('./bcv').iniciar();   // tasa del BCV: al arrancar y cada 30 minutos
   const respaldar = () => { try { const n = respaldarTodo(); if (n) console.log(`Respaldo diario: ${n} copia(s) nuevas`); } catch (e) { console.error('Respaldo', e.message); } };
-  setTimeout(respaldar, 20000); setInterval(respaldar, 6 * 3600000);
-  servidor.listen(PORT, '0.0.0.0', () => {
+  setTimeout(respaldar, 20000); setInterval(respaldar, 3600000);   // cada hora se revisa si la copia del día ya tiene más de RESPALDO_CADA_HORAS (6 por defecto) y se renueva
+  servidor.listen(PORT, HOST, () => {
     console.log(`Abasto Cloud en http://localhost:${PORT}   (clientes: /tienda/   plataforma: /plataforma/)`);
+    if (process.env.TRUST_PROXY === '1' && HOST === '0.0.0.0' && !fs.existsSync('/.dockerenv') && !process.env.FLY_APP_NAME) console.log(' · AVISO: TRUST_PROXY=1 y la app escucha en todas las interfaces; si el puerto es alcanzable desde internet sin pasar por el proxy, la IP se puede falsificar. Usa HOST=127.0.0.1.');
     avisos.forEach((a) => console.log(' ·', a));
   });
 }

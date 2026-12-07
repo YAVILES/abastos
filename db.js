@@ -10,6 +10,8 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const EMP_DIR = path.join(DATA_DIR, 'empresas');
 fs.mkdirSync(EMP_DIR, { recursive: true });
+// Las bases tienen claves cifradas y datos de clientes: solo el usuario que corre el servicio debe poder entrar a esa carpeta (en Windows no aplica)
+try { fs.chmodSync(DATA_DIR, 0o700); fs.chmodSync(EMP_DIR, 0o700); } catch {}
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,30}$/;
 const RESERVADOS = new Set(['plataforma', 'tienda', 'api', 'admin', 'www', 'e', 'static', 'public']);
@@ -31,17 +33,20 @@ function abrir(slug) {
   let db = handles.get(slug);
   if (db) return db;
   db = new DatabaseSync(path.join(EMP_DIR, slug + '.db'));
+  try { fs.chmodSync(path.join(EMP_DIR, slug + '.db'), 0o600); } catch {}
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
   // Columnas agregadas después de la primera versión (idempotente)
-  for (const [tabla, def] of [['usuarios', 'telefono TEXT'], ['ordenes_entrega', 'repartidor_id INTEGER'], ['ordenes_entrega', 'repartidor TEXT'], ['ordenes_entrega', 'repartidor_tel TEXT'],
+  for (const [tabla, def] of [['usuarios', 'telefono TEXT'], ['usuarios', 'cambiar_clave INTEGER NOT NULL DEFAULT 0'], ['ordenes_entrega', 'repartidor_id INTEGER'], ['ordenes_entrega', 'repartidor TEXT'], ['ordenes_entrega', 'repartidor_tel TEXT'],
     ['ordenes_entrega', 'asignado_en TEXT'], ['ordenes_entrega', 'salida_en TEXT'], ['ordenes_entrega', 'retirado_en TEXT'], ['ordenes_entrega', 'rechazado_en TEXT'], ['ordenes_entrega', 'motivo_rechazo TEXT'], ['ordenes_entrega', 'entregado_en TEXT'], ['ordenes_entrega', 'receptor TEXT'], ['ordenes_entrega', 'nota_entrega TEXT'], ['conteos', 'arrastre_antes TEXT'], ['compras', 'enviada_en TEXT'], ['compras', 'enviada_por TEXT'], ['compras', 'envio_medio TEXT'], ['compras', 'envio_nota TEXT'], ['compras', 'factura TEXT'], ['compras', 'factura_fecha TEXT'],
     ['compras', 'recepcion_nota TEXT'], ['compras', 'recibida_por TEXT'], ['compras', 'con_diferencias INTEGER NOT NULL DEFAULT 0'], ['compras', 'total_pedido REAL'],
     ['compra_detalles', 'cantidad_pedida REAL'], ['compra_detalles', 'costo_pedido REAL'], ['inventario_movimientos', 'saldo_cant REAL'], ['inventario_movimientos', 'saldo_valor REAL'], ['inventario_movimientos', 'costo_prom REAL'], ['pagos_reportados', 'paga_con REAL'], ['proveedores', 'plazo_entrega INTEGER NOT NULL DEFAULT 3'],
-    ['productos', 'precio_mayor_usd REAL NOT NULL DEFAULT 0'], ['productos', 'descuento_mayor REAL'], ['venta_detalles', 'unidad TEXT'], ['venta_detalles', 'cant_unidad REAL'], ['pedido_detalles', 'unidad TEXT'], ['pedido_detalles', 'cant_unidad REAL'], ['pedido_detalles', 'precio_unidad REAL'],
+    ['productos', 'precio_mayor_usd REAL NOT NULL DEFAULT 0'], ['productos', 'plu TEXT'], ['productos', 'descuento_mayor REAL'], ['venta_detalles', 'unidad TEXT'], ['venta_detalles', 'cant_unidad REAL'], ['pedido_detalles', 'unidad TEXT'], ['pedido_detalles', 'cant_unidad REAL'], ['pedido_detalles', 'precio_unidad REAL'],
     ['pedidos', 'calificacion INTEGER'], ['pedidos', 'calificacion_nota TEXT'], ['pedidos', 'calificado_en TEXT']]) {
     if (!db.prepare(`PRAGMA table_info(${tabla})`).all().some((c) => c.name === def.split(' ')[0])) db.exec(`ALTER TABLE ${tabla} ADD COLUMN ${def}`);
   }
+  // El código de producto que imprime la balanza (PLU) no se repite entre productos
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ix_prod_plu ON productos(plu) WHERE plu IS NOT NULL');
   // Migración: teléfonos de clientes guardados en otro formato (solo si no chocan con otro cliente)
   for (const c of db.prepare('SELECT id, telefono FROM clientes WHERE telefono IS NOT NULL').all()) {
     const n = normalizarTelefono(c.telefono);
@@ -369,6 +374,8 @@ const DEFAULTS = {
   empresa: { nombre: 'Mi Abasto', rif: '', direccion: '', telefono: '', correo: '', moneda_base: 'USD', logo: '' },
   abc: { metodo: 'ABC', criterio: 'valor', pctA: 50, pctB: 30, pctC: 20, vueltasA: 12, vueltasB: 6, vueltasC: 2, dias_operativos: 300 },
   // Lector de códigos: 'teclado' (USB/Bluetooth que escribe como teclado), 'serial' (puerto COM virtual) o 'camara'
+  // Etiquetas de balanza (EAN-13 de peso variable): prefijo 2 + producto de 6 dígitos + valor de 5 dígitos + control. Ver balanza.js
+  balanza: { activa: true, prefijos: '2', largo_plu: 6, largo_valor: 5, valor: 'precio', decimales_valor: 2, validar_digito: true },
   lector: { tipo: 'teclado', sufijo: 'Enter', prefijo: '', largo_min: 6, ms_entre_teclas: 60, captura_global: true, sonido: true, validar_digito: false, baudios: 9600 },
   tasas: { auto_bcv: true },
   // Ticket: medidas en milímetros, letra y logo en el tamaño que necesite la impresora (RC-5801 de 58 mm: zona imprimible de 48 mm)

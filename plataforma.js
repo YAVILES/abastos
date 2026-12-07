@@ -94,7 +94,11 @@ function crearEmpresa(o, operador) {
   const dias = Number.isFinite(Number(o.dias_prueba)) ? Number(o.dias_prueba) : 30;
   const vence = D.sumarDias(dias);
   let adminClave = null;
-  D.conEmpresa(slug, () => { adminClave = D.inicializar({ adminClave: o.admin_clave || undefined, nombre }); });
+  D.conEmpresa(slug, () => {
+    adminClave = D.inicializar({ adminClave: o.admin_clave || undefined, nombre });
+    // La clave inicial se entrega por fuera del sistema (mensaje, papel): quien la recibe debe cambiarla al entrar por primera vez
+    if (o.forzar_cambio !== false) D.run("UPDATE usuarios SET cambiar_clave=1 WHERE usuario='admin'");
+  });
   const id = ins(`INSERT INTO empresas(slug,nombre,plan,precio_usd,licencia_vence,max_usuarios,max_productos,max_reconocimientos,contacto,telefono,notas,creado) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
     slug, nombre, o.plan || 'basico', o.precio_usd != null ? Number(o.precio_usd) : 20, vence, Number(o.max_usuarios) || 5, Number(o.max_productos) || 1000,
     o.max_reconocimientos != null ? Number(o.max_reconocimientos) : 200, o.contacto || null, o.telefono || null, o.notas || null, D.ahora());
@@ -152,16 +156,16 @@ function iniciar() {
   if (!g('SELECT id FROM operadores LIMIT 1')) {
     const clave = process.env.PLATAFORMA_CLAVE || crypto.randomBytes(6).toString('hex');
     ins('INSERT INTO operadores(usuario,clave_hash) VALUES(?,?)', 'plataforma', D.hashClave(clave));
-    fs.writeFileSync(path.join(D.DATA_DIR, 'PLATAFORMA_ACCESO.txt'), `Panel de la plataforma: /plataforma/\nUsuario: plataforma\nClave: ${clave}\n`);
+    fs.writeFileSync(path.join(D.DATA_DIR, 'PLATAFORMA_ACCESO.txt'), `Panel de la plataforma: /plataforma/\nUsuario: plataforma\nClave: ${clave}\nBorra este archivo después de guardar la clave en un lugar seguro.\n`, { mode: 0o600 });
     avisos.push('Operador de plataforma creado: clave en data/PLATAFORMA_ACCESO.txt');
   }
   if (!g('SELECT id FROM empresas LIMIT 1')) {
     // Instalación de un solo abasto: se crea la empresa "principal" con licencia larga.
     const legado = path.join(D.DATA_DIR, 'abasto.db');
     if (fs.existsSync(legado) && !fs.existsSync(path.join(D.EMP_DIR, 'principal.db'))) fs.copyFileSync(legado, path.join(D.EMP_DIR, 'principal.db'));
-    const e = crearEmpresa({ slug: 'principal', nombre: process.env.EMPRESA_NOMBRE || 'Mi Abasto', plan: 'propio', precio_usd: 0, dias_prueba: 3650, admin_clave: process.env.ADMIN_PASSWORD || undefined, max_usuarios: 50, max_productos: 100000, max_reconocimientos: 100000 }, 'sistema');
+    const e = crearEmpresa({ slug: 'principal', nombre: process.env.EMPRESA_NOMBRE || 'Mi Abasto', plan: 'propio', precio_usd: 0, dias_prueba: 3650, admin_clave: process.env.ADMIN_PASSWORD || undefined, forzar_cambio: !process.env.ADMIN_PASSWORD, max_usuarios: 50, max_productos: 100000, max_reconocimientos: 100000 }, 'sistema');
     if (e.admin_clave) {
-      fs.writeFileSync(path.join(D.DATA_DIR, 'PRIMER_ACCESO.txt'), `Usuario: admin\nClave: ${e.admin_clave}\nEmpresa: principal\nCámbiala desde Parámetros > Usuarios.\n`);
+      fs.writeFileSync(path.join(D.DATA_DIR, 'PRIMER_ACCESO.txt'), `Usuario: admin\nClave: ${e.admin_clave}\nEmpresa: principal\nEl sistema te pedirá cambiarla al entrar. Borra este archivo después.\n`, { mode: 0o600 });
       avisos.push('Empresa "principal" creada: clave del admin en data/PRIMER_ACCESO.txt');
     }
   }

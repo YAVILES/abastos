@@ -1,0 +1,1 @@
+Abasto.iniciar();

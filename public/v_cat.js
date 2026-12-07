@@ -95,8 +95,41 @@
         { n: 'margen', l: 'Margen sobre el precio de venta %', t: 'number', min: 0, max: 99.99, ro: !cp }, { n: 'precio_usd', l: 'Precio al detal USD (por unidad de venta)', t: 'number', min: 0, ro: !cp, ayuda: 'Si no es precio fijo se calcula así: costo ÷ (1 − margen). Ej. costo 5,90 y margen 30 % = 8,43.' },
         { n: 'descuento_mayor', l: 'Descuento al mayor % (sobre el precio de venta)', t: 'number', min: 0, max: 99.99, ro: !cp, ayuda: 'Se descuenta del precio de la caja completa (precio al detal × unidades por unidad de compra), sea el precio fijo o calculado por margen. Déjalo vacío si no vendes al mayor; 0 = por caja sin descuento.' },
         { n: 'stock_min', l: 'Stock mínimo', t: 'number', min: 0 }, { n: 'stock_max', l: 'Stock máximo', t: 'number', min: 0 }, { n: 'ubicacion', l: 'Ubicación', ph: 'Pasillo 1' },
+        { n: 'plu', l: 'Código de balanza (PLU)', ph: 'Ej. 900003', ayuda: 'Solo si se pesa en balanza (carne, queso, charcutería): el código del producto que la balanza imprime en la etiqueta. Son los dígitos 2 a 7 del código de barras de la etiqueta; en 2900003011905 es 900003. Vacío = no se pesa.' },
         id ? { n: 'activo', l: 'Activo', t: 'checkbox' } : { n: 'stock_inicial', l: 'Existencia inicial', t: 'number', min: 0 },
         { n: 'codigos_txt', l: 'Códigos de barras (uno por línea; el primero es el principal)', t: 'textarea', full: true }];
+      // Si pasan por el lector la etiqueta de la balanza (por ejemplo la de la chuleta), el sistema la separa: el código del producto (PLU) va a su casilla
+      // y la etiqueta no se guarda como código de barras, porque cada pesada trae un código distinto y solo serviría para esa bolsa.
+      (() => {
+        let intentos = 0; const vistos = new Set();
+        const enlazar = () => {
+          const ta = document.getElementById('f_codigos_txt'), pl = document.getElementById('f_plu');
+          if (!ta || !pl) { if (intentos++ < 40) setTimeout(enlazar, 50); return; }
+          let ocupado = false;
+          const revisar = A.debounce(async () => {
+            if (ocupado) return;
+            for (const linea of ta.value.split('\n')) {
+              const c = linea.trim();
+              if (!/^\d{13}$/.test(c) || vistos.has(c)) continue;
+              vistos.add(c); ocupado = true;
+              try {
+                const r = await api.get('/api/balanza/etiqueta' + A.qs({ codigo: c }));
+                if (!r.es_etiqueta || !r.valida) continue;
+                const quien = r.producto && (!id || r.producto.id !== id) ? `<br><b>Ojo:</b> ese código de balanza ya pertenece a «${e(r.producto.nombre)}».` : '';
+                if (await A.confirmar('Etiqueta de balanza', `Esa lectura es una <b>etiqueta de balanza</b>: el producto es el <b>${e(r.plu)}</b> y lo que sigue es lo pesado (${r.valor_es === 'precio' ? usd(r.valor) : fm(r.valor, 3) + ' kg'}), que cambia en cada bolsa.<br>¿Guardar <b>${e(r.plu)}</b> como «Código de balanza (PLU)»? Así se reconocerá cualquier pesada de este producto.${quien}`, { ok: 'Sí, guardar el PLU' })) {
+                  pl.value = r.plu;
+                  ta.value = ta.value.split('\n').filter((l) => l.trim() !== c).join('\n');
+                  A.ok('Código de balanza ' + r.plu + ' listo: guarda el producto');
+                }
+              } catch { /* sin permiso o sin conexión: el código queda como está */ }
+              ocupado = false;
+            }
+            ocupado = false;
+          }, 350);
+          ta.addEventListener('input', revisar);
+        };
+        enlazar();
+      })();
       await A.form(id ? 'Editar producto' : 'Nuevo producto', campos, { ...p, codigos_txt: (p.codigos || []).join('\n') }, async (v) => {
         const body = { ...v, codigos: v.codigos_txt.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean) };
         delete body.codigos_txt;

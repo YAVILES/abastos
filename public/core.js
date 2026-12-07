@@ -73,6 +73,15 @@ window.Abasto = (() => {
     return { el: v, cerrar };
   }
   A.modal = abrirModal;
+  // Muestra una imagen que vino del servidor (por ejemplo el comprobante de un cliente). Se asigna por DOM y no como texto HTML,
+  // y solo si es una imagen en base64: así un dato manipulado no puede inyectar código en la pantalla de quien lo revisa.
+  A.verImagen = (titulo, src) => {
+    const m = abrirModal(titulo, '<div data-img></div>');
+    if (typeof src === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(src)) {
+      const img = new Image(); img.alt = titulo; img.style.cssText = 'max-width:100%;border-radius:8px'; img.src = src;
+      m.el.querySelector('[data-img]').appendChild(img);
+    } else m.el.querySelector('[data-img]').textContent = 'La imagen no es válida.';
+  };
 
   function campoHtml(c, val) {
     const id = 'f_' + c.n, v = val ?? c.v ?? '';
@@ -264,7 +273,7 @@ window.Abasto = (() => {
 
   // ---------- navegación ----------
   const NAV = [
-    ['inicio', 'Inicio', null], ['pos', 'Punto de venta', 'mod.pos'], ['caja', 'Caja', 'mod.caja'], ['pedidos', 'Pedidos app', 'mod.pedidos'], ['app', 'App de clientes (delivery)', 'mod.app'], ['reparto', 'App del repartidor', 'mod.app'],
+    ['inicio', 'Inicio', null], ['pos', 'Punto de venta', 'mod.pos'], ['precios', 'Consultar precio', null], ['caja', 'Caja', 'mod.caja'], ['pedidos', 'Pedidos app', 'mod.pedidos'], ['app', 'App de clientes (delivery)', 'mod.app'], ['reparto', 'App del repartidor', 'mod.app'],
     ['-', 'Inventario', null], ['productos', 'Productos', 'mod.productos'], ['inventario', 'Existencias', 'mod.inventario'], ['conteos', 'Conteos cíclicos', 'mod.conteos'],
     ['-', 'Compras', null], ['compras', 'Compras', 'mod.compras'], ['proveedores', 'Proveedores', 'mod.proveedores'], ['cxp', 'Cuentas por pagar', 'mod.cxp'],
     ['-', 'Ventas y cobros', null], ['ventas', 'Ventas', 'mod.ventas'], ['clientes', 'Clientes y crédito', 'mod.clientes'], ['cxc', 'Cuentas por cobrar', 'mod.cxc'], ['cashea', 'Cashea', 'mod.cxc'],
@@ -274,6 +283,7 @@ window.Abasto = (() => {
   const ICO = {
     inicio: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
     pos: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M16 15h0"/>',
+    precios: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
     caja: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="12" cy="14.5" r="1.5"/>',
     pedidos: '<path d="M6 2l-2 4v14a2 2 0 002 2h12a2 2 0 002-2V6l-2-4z"/><path d="M4 6h16"/><path d="M16 10a4 4 0 01-8 0"/>',
     app: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
@@ -319,6 +329,7 @@ window.Abasto = (() => {
       if (token) { try { await cargarYo(); } catch { token = null; } }
     }
     if (!token || !A.S.user) return login(root);
+    if (A.S.user.cambiar_clave) return cambioObligatorio(root);
     const { v, arg } = ruta();
     const reqPerm = (NAV.find((x) => x[0] === v) || [])[2];
     const sinAcceso = reqPerm && !can(reqPerm);
@@ -338,6 +349,23 @@ window.Abasto = (() => {
     catch (er) { document.getElementById('vista').innerHTML = `<div class="card bad">${e(er.message)}</div>`; }
   }
   A.render = render;
+
+  // Primera entrada con una clave que se entregó por fuera del sistema (o restablecida): hay que cambiarla antes de hacer cualquier cosa
+  function cambioObligatorio(root) {
+    root.innerHTML = `<div class="login"><form class="card" id="cf" style="max-width:420px;margin:auto"><h1>Cambia tu clave</h1>
+      <p class="muted">La clave con la que entraste la conoce quien creó tu cuenta. Elige una propia para continuar: mínimo 8 caracteres, combinando al menos dos tipos (letras, números o símbolos).</p>
+      <label>Clave actual</label><input name="actual" type="password" autocomplete="current-password" required><div style="height:10px"></div>
+      <label>Clave nueva</label><input name="nueva" type="password" autocomplete="new-password" required minlength="8"><div style="height:10px"></div>
+      <label>Repite la clave nueva</label><input name="repite" type="password" autocomplete="new-password" required minlength="8"><div id="ce" class="bad" style="margin:10px 0"></div>
+      <button class="btn pri lg" style="width:100%">Guardar y continuar</button><p style="margin-top:12px"><a href="#" id="csal">Salir</a></p></form></div>`;
+    document.getElementById('csal').onclick = async (ev) => { ev.preventDefault(); try { await A.api.post('/api/logout'); } catch {} cerrarSesionLocal(); };
+    document.getElementById('cf').onsubmit = async (ev) => {
+      ev.preventDefault(); const f = ev.target; const ce = document.getElementById('ce');
+      if (f.nueva.value !== f.repite.value) { ce.textContent = 'Las dos claves nuevas no coinciden'; return; }
+      try { await A.api.post('/api/me/clave', { actual: f.actual.value, nueva: f.nueva.value }); await cargarYo(); A.ok('Clave cambiada'); render(); }
+      catch (er) { ce.textContent = er.message; }
+    };
+  }
 
   async function login(root) {
     let info = { unica: null, multi: false };

@@ -102,8 +102,8 @@
     const requiere = ((await api.get('/api/parametros').catch(() => ({ operacion: {} }))).operacion || {}).venta_requiere_cliente !== false;
     const sinCliente = requiere ? 'Sin identificar' : 'Consumidor final';
     const nPorValidar = (await api.get('/api/pedidos?estado=pago_reportado').catch(() => [])).length;
-    root.innerHTML = `<h1>Punto de venta <span class="muted" style="font-size:13px;font-weight:400">· F2 cobrar</span></h1>
-      <div class="pos"><div><div class="card zona-scan"><div class="row" style="flex-wrap:nowrap"><input id="q" placeholder="Escanea el código de barras o escribe el nombre…" autocomplete="off" autofocus><button class="btn" data-a="traer" title="Traer un pedido de delivery o de la app" style="white-space:nowrap">🛵 Pedido delivery${nPorValidar ? ` (${nPorValidar})` : ''}</button>${S.lector && S.lector.tipo === 'camara' ? '<button class="btn" data-a="camara" style="white-space:nowrap">📷 Escanear</button>' : ''}${S.reconocimiento && S.reconocimiento.disponible ? '<button class="btn" data-a="reconocer" title="Reconocer el producto con una foto" style="white-space:nowrap">📷 Foto</button>' : ''}</div><div id="res" class="pos-res" hidden></div></div>
+    root.innerHTML = `<h1>Punto de venta <span class="muted" style="font-size:13px;font-weight:400">· F2 cobrar · F3 consultar precio</span></h1>
+      <div class="pos"><div><div class="card zona-scan"><div class="row" style="flex-wrap:nowrap"><input id="q" placeholder="Escanea el código de barras o escribe el nombre…" autocomplete="off" autofocus><button class="btn" data-a="precio" title="Consultar el precio de un producto sin tocar la venta (F3)" style="white-space:nowrap">Precio (F3)</button><button class="btn" data-a="traer" title="Traer un pedido de delivery o de la app" style="white-space:nowrap">🛵 Pedido delivery${nPorValidar ? ` (${nPorValidar})` : ''}</button>${S.lector && S.lector.tipo === 'camara' ? '<button class="btn" data-a="camara" style="white-space:nowrap">📷 Escanear</button>' : ''}${S.reconocimiento && S.reconocimiento.disponible ? '<button class="btn" data-a="reconocer" title="Reconocer el producto con una foto" style="white-space:nowrap">📷 Foto</button>' : ''}</div><div id="res" class="pos-res" hidden></div></div>
       <div class="card zona-carrito" id="carrito"></div></div>
       <div><div class="card zona-cliente"><div class="row"><div class="grow"><label>Cliente</label><div id="cli" class="muted">${sinCliente}</div></div><button class="btn sm" data-a="cliente">${requiere ? 'Identificar' : 'Cambiar'}</button></div>
       <div style="margin-top:10px"><label>Descuento %</label><input id="pct" type="number" min="0" max="100" step="any" value="0" style="max-width:120px"></div></div>
@@ -118,21 +118,40 @@
       return { sub, desc, total: Math.round((sub - desc) * 100) / 100 };
     }
     // Existencia: lo que se vende (en unidades de venta, una caja = su factor) no puede pasar de lo disponible
-    const usoBase = (id) => st.items.filter((i) => i.id === id).reduce((a, i) => a + i.cantidad * (i.mayor ? i.factor : 1), 0);
-    const excesos = () => [...new Set(st.items.map((i) => i.id))].map((id) => ({ it: st.items.find((i) => i.id === id), uso: usoBase(id) }))
-      .filter((x) => x.uso > x.it.disponible + 1e-9);
-    const avisoStock = () => { const ex = excesos(); return ex.length ? `<div class="check mal" style="margin-top:12px"><span class="pt"></span><div style="flex:1"><b>No hay existencia suficiente para cobrar.</b> ${ex.map((x) => `${e(x.it.nombre)}: piden ${fm(x.uso, 0)} y hay ${fm(Math.max(0, x.it.disponible), 0)}`).join(' · ')}. Baja las cantidades o quita el producto.</div></div>` : ''; };
-    function pintarVenta() {
-      const t = totales();
-      $('#carrito', root).innerHTML = (st.items.length ? A.tabla([
-        { h: 'Producto', f: (r) => `<b>${e(r.nombre)}</b><div class="muted" style="font-size:11px">${e(r.codigo)} · disp. ${r.mayor ? fm(Math.floor(r.disponible / r.factor + 1e-9), 0) + ' ' + e(r.uc || 'cajas') : fm(r.disponible, 0)}</div>` },
-        { h: 'Unidad', f: (r, i) => r.p_mayor > 0 && r.factor > 1 ? `<select data-uni="${i}"><option value="d">${e(r.uv || 'Unidad')} (detal)</option><option value="m" ${r.mayor ? 'selected' : ''}>${e(r.uc || 'Caja')} ×${fm(r.factor, 0)} (mayor)</option></select>` : `<span class="muted">${e(r.uv || 'unidad')}</span>` },
-        { h: 'Precio', n: 1, f: (r, i) => A.can('precio.cambiar') ? `<input data-precio="${i}" type="number" step="any" value="${r.precio}" style="width:80px;text-align:right">` : usd(r.precio) },
-        { h: 'Cant.', f: (r, i) => `<span class="qty"><button class="btn sm" data-a="menos" data-i="${i}">−</button><input data-cant="${i}" type="number" step="any" min="0" value="${r.cantidad}"><button class="btn sm" data-a="mas" data-i="${i}">+</button></span>` },
-        { h: 'Subtotal', n: 1, f: (r) => usd(r.cantidad * r.precio) }, { h: '', f: (r, i) => `<button class="btn sm" data-a="quitar" data-i="${i}">✕</button>` }], st.items) : '<div class="empty">Carrito vacío. Escanea o busca un producto.</div>') + avisoStock();
+    const usoBase = (id) => { let u = 0; for (const i of st.items) if (i.id === id) u += i.cantidad * (i.mayor ? i.factor : 1); return u; };
+    const excesos = () => {
+      const uso = new Map(), primero = new Map();
+      for (const i of st.items) { uso.set(i.id, (uso.get(i.id) || 0) + i.cantidad * (i.mayor ? i.factor : 1)); if (!primero.has(i.id)) primero.set(i.id, i); }
+      const r = [];
+      for (const [id, u] of uso) { const it = primero.get(id); if (u > it.disponible + 1e-9) r.push({ it, uso: u }); }
+      return r;
+    };
+    const avisoStock = (ex = excesos()) => { return ex.length ? `<div class="check mal" style="margin-top:12px"><span class="pt"></span><div style="flex:1"><b>No hay existencia suficiente para cobrar.</b> ${ex.map((x) => `${e(x.it.nombre)}: piden ${fm(x.uso, 0)} y hay ${fm(Math.max(0, x.it.disponible), 0)}`).join(' · ')}. Baja las cantidades o quita el producto.</div></div>` : ''; };
+    // Columnas del carrito. Antes cada lectura volvía a construir TODA la tabla: con 100 líneas o más, cada producto nuevo tardaba más que el anterior
+    // y con carritos muy grandes o equipos lentos el punto de venta se trababa. Ahora solo se dibuja la fila que cambió.
+    const COLS_CARRITO = [
+      { h: 'Producto', f: (r) => `<b>${e(r.nombre)}</b><div class="muted" style="font-size:11px">${e(r.codigo)} · disp. ${r.mayor ? fm(Math.floor(r.disponible / r.factor + 1e-9), 0) + ' ' + e(r.uc || 'cajas') : fm(r.disponible, 0)}</div>` },
+      { h: 'Unidad', f: (r, i) => r.p_mayor > 0 && r.factor > 1 ? `<select data-uni="${i}"><option value="d">${e(r.uv || 'Unidad')} (detal)</option><option value="m" ${r.mayor ? 'selected' : ''}>${e(r.uc || 'Caja')} ×${fm(r.factor, 0)} (mayor)</option></select>` : `<span class="muted">${e(r.uv || 'unidad')}</span>` },
+      { h: 'Precio', n: 1, f: (r, i) => A.can('precio.cambiar') ? `<input data-precio="${i}" type="number" step="any" value="${r.precio}" style="width:80px;text-align:right">` : usd(r.precio) },
+      { h: 'Cant.', f: (r, i) => `<span class="qty"><button class="btn sm" data-a="menos" data-i="${i}">−</button><input data-cant="${i}" type="number" step="any" min="0" value="${r.cantidad}"><button class="btn sm" data-a="mas" data-i="${i}">+</button></span>` },
+      { h: 'Subtotal', n: 1, f: (r) => usd(r.cantidad * r.precio) }, { h: '', f: (r, i) => `<button class="btn sm" data-a="quitar" data-i="${i}">✕</button>` }];
+    const filaCarrito = (r, i) => `<tr>${COLS_CARRITO.map((c) => `<td class="${c.n ? 'n' : ''}">${c.f(r, i)}</td>`).join('')}</tr>`;
+    // cambio: { tipo: 'nuevo', i } fila agregada al final · { tipo: 'fila', i } fila modificada · { tipo: 'totales' } solo cambian los totales · sin cambio: dibujo completo
+    function pintarVenta(cambio) {
+      const tb = $('#cbody', root);
+      const calza = cambio && tb && tb.children.length === st.items.length - (cambio.tipo === 'nuevo' ? 1 : 0);
+      if (calza && cambio.tipo === 'nuevo') { tb.insertAdjacentHTML('beforeend', filaCarrito(st.items[cambio.i], cambio.i)); tb.lastElementChild.scrollIntoView({ block: 'nearest' }); }
+      else if (calza && cambio.tipo === 'fila') tb.children[cambio.i].outerHTML = filaCarrito(st.items[cambio.i], cambio.i);
+      else if (!(calza && cambio.tipo === 'totales')) {
+        $('#carrito', root).innerHTML = (st.items.length
+          ? `<div class="scroll"><table><thead><tr>${COLS_CARRITO.map((c) => `<th class="${c.n ? 'n' : ''}">${e(c.h)}</th>`).join('')}</tr></thead><tbody id="cbody">${st.items.map(filaCarrito).join('')}</tbody></table></div>`
+          : '<div class="empty">Carrito vacío. Escanea o busca un producto.</div>') + '<div id="aviso"></div>';
+      }
+      const ex = excesos(), t = totales();
+      $('#aviso', root).innerHTML = avisoStock(ex);
       $('#tot', root).textContent = usd(t.total);
       $('#tot2', root).textContent = `${ves(t.total * S.jornada.tasa_usd_ves)} · € ${fm(t.total / S.jornada.tasa_eur_usd)}`;
-      $('#bcob', root).textContent = 'Cobrar'; $('#bcob', root).disabled = !st.items.length || excesos().length > 0;
+      $('#bcob', root).textContent = 'Cobrar'; $('#bcob', root).disabled = !st.items.length || ex.length > 0;
     }
     function fijarCliente(c) {
       st.cliente = c;
@@ -187,16 +206,19 @@
     function agregar(p) {
       if (st.pedido) return A.toast('Estás atendiendo un pedido de delivery: suéltalo para vender otra cosa', 'bad');
       if (requiere && !st.cliente) { identificar().then((c) => { if (c) agregar(p); else A.toast('Identifica al cliente para iniciar la venta', 'bad'); }); return; }
-      if (usoBase(p.id) + 1 > p.disponible + 1e-9) { A.toast(`No hay más existencia de "${p.nombre}" (disponible ${fm(Math.max(0, p.disponible), 0)})`, 'bad'); return; }
+      // Una etiqueta de balanza trae lo pesado (cantidad y monto de esa pesada); un código normal suma una unidad
+      const cant = p.etiqueta ? p.etiqueta.cantidad : 1;
+      if (usoBase(p.id) + cant > p.disponible + 1e-9) { A.toast(`No hay más existencia de "${p.nombre}" (disponible ${fm(Math.max(0, p.disponible), p.etiqueta ? 3 : 0)})`, 'bad'); return; }
+      if (p.etiqueta) A.toast(`Etiqueta de balanza: ${p.nombre} · ${fm(cant, 3)} ${p.unidad_venta || ''} · ${usd(p.etiqueta.monto_usd)}`);
       const ex = st.items.find((i) => i.id === p.id && !i.mayor);
-      if (ex) ex.cantidad += 1; else st.items.push({ id: p.id, nombre: p.nombre, codigo: p.codigo, precio: p.precio_usd, cantidad: 1, disponible: p.disponible, mayor: false, p_detal: p.precio_usd, p_mayor: p.precio_mayor_usd || 0, factor: p.factor || 1, uc: p.unidad_compra, uv: p.unidad_venta });
+      if (ex) ex.cantidad += cant; else st.items.push({ id: p.id, nombre: p.nombre, codigo: p.codigo, precio: p.precio_usd, cantidad: cant, disponible: p.disponible, mayor: false, p_detal: p.precio_usd, p_mayor: p.precio_mayor_usd || 0, factor: p.factor || 1, uc: p.unidad_compra, uv: p.unidad_venta });
       if (!(p.precio_usd > 0)) A.toast(`"${p.nombre}" no tiene precio de venta`, 'bad');
-      pintar();
+      pintar(ex ? { tipo: 'fila', i: st.items.indexOf(ex) } : { tipo: 'nuevo', i: st.items.length - 1 });
     }
     async function buscar() {
       const t = q.value.trim();
       if (!t) { res.hidden = true; return; }
-      st.res = (await api.get('/api/productos' + A.qs({ q: t, activo: 1 }))).slice(0, 12); st.sel = 0;
+      st.res = (await api.get('/api/productos' + A.qs({ q: t, activo: 1, limite: 12 }))).slice(0, 12); st.sel = 0;
       res.hidden = !st.res.length;
       res.innerHTML = st.res.map((p, i) => `<div data-a="elegir" data-i="${i}" class="${i === st.sel ? 'sel' : ''}"><span>${e(p.nombre)} <span class="muted">${e(p.presentacion || '')}</span></span><span><b>${usd(p.precio_usd)}</b>${p.precio_mayor_usd > 0 && p.factor > 1 ? ` <span class="muted">· mayor ${usd(p.precio_mayor_usd)}</span>` : ''} <span class="muted">disp. ${fm(p.disponible, 0)}</span></span></div>`).join('');
     }
@@ -220,14 +242,14 @@
         it.mayor = t.value === 'm';
         it.precio = it.mayor ? it.p_mayor : it.p_detal;
         if (it.mayor) it.cantidad = Math.max(1, Math.round(it.cantidad));
-        pintar(); return;
+        pintar({ tipo: 'fila', i: +t.dataset.uni }); return;
       }
-      if (t.dataset.cant != null) { const it = st.items[+t.dataset.cant]; let v = parseFloat(t.value); if (it.mayor) v = Math.round(v); if (v > 0) it.cantidad = v; pintar(); }
-      if (t.dataset.precio != null) { const v = parseFloat(t.value); if (v >= 0) st.items[+t.dataset.precio].precio = v; pintar(); }
-      if (t.id === 'pct') { st.pct = Math.min(100, Math.max(0, parseFloat(t.value) || 0)); pintar(); }
+      if (t.dataset.cant != null) { const it = st.items[+t.dataset.cant]; let v = parseFloat(t.value); if (it.mayor) v = Math.round(v); if (v > 0) it.cantidad = v; pintar({ tipo: 'fila', i: +t.dataset.cant }); }
+      if (t.dataset.precio != null) { const v = parseFloat(t.value); if (v >= 0) st.items[+t.dataset.precio].precio = v; pintar({ tipo: 'fila', i: +t.dataset.precio }); }
+      if (t.id === 'pct') { st.pct = Math.min(100, Math.max(0, parseFloat(t.value) || 0)); pintar({ tipo: 'totales' }); }
     });
     // ----- pedido de delivery traído al POS: carga cliente, productos y pago reportado; se valida desde aquí -----
-    function pintar() { return st.pedido ? pintarPedido() : pintarVenta(); }
+    function pintar(cambio) { return st.pedido ? pintarPedido() : pintarVenta(cambio); }
     function pintarPedido() {
       const p = st.pedido, pg = p.pagos.find((x) => x.estado === 'pendiente');
       ccli.innerHTML = `<b>${e(p.cliente)}</b> ${A.tag('pedido ' + p.numero, 'info')}<div class="muted" style="font-size:12px">${e(p.cliente_tel || '')}</div>`;
@@ -282,7 +304,7 @@
       await api.post(`/api/pedidos/${p.id}/rechazar-pago`, { motivo });
       A.ok('Pago rechazado; la mercancía quedó liberada'); soltarPedido();
     }
-    const teclas = (ev) => { if (!document.body.contains(root)) return document.removeEventListener('keydown', teclas); if (ev.key === 'F2') { ev.preventDefault(); if (st.pedido) validarPedido(); else if (excesos().length) A.toast('No hay existencia suficiente para esta venta', 'bad'); else if (st.items.length) cobrar(); } };
+    const teclas = (ev) => { if (!document.body.contains(root)) return document.removeEventListener('keydown', teclas); if (ev.key === 'F3') { ev.preventDefault(); A.consultarPrecio(); } if (ev.key === 'F2') { ev.preventDefault(); if (st.pedido) validarPedido(); else if (excesos().length) A.toast('No hay existencia suficiente para esta venta', 'bad'); else if (st.items.length) cobrar(); } };
     document.addEventListener('keydown', teclas);
 
     function cobrar() {
@@ -412,13 +434,13 @@
     A.acciones(root, {
       elegir: (el) => { agregar(st.res[+el.dataset.i]); q.value = ''; res.hidden = true; st.res = []; q.focus(); },
       reconocer: () => reconocerPorFoto((p) => { agregar(p); q.focus(); }),
-      menos: (el) => { const i = st.items[+el.dataset.i]; i.cantidad = Math.max(0, +(i.cantidad - 1).toFixed(3)); if (i.cantidad <= 0) st.items.splice(+el.dataset.i, 1); pintar(); },
-      mas: (el) => { const it = st.items[+el.dataset.i]; if (usoBase(it.id) + (it.mayor ? it.factor : 1) > it.disponible + 1e-9) return A.toast(`No hay más existencia de "${it.nombre}" (disponible ${fm(Math.max(0, it.disponible), 0)})`, 'bad'); it.cantidad += 1; pintar(); },
+      menos: (el) => { const i = st.items[+el.dataset.i]; i.cantidad = Math.max(0, +(i.cantidad - 1).toFixed(3)); if (i.cantidad <= 0) { st.items.splice(+el.dataset.i, 1); pintar(); } else pintar({ tipo: 'fila', i: +el.dataset.i }); },
+      mas: (el) => { const it = st.items[+el.dataset.i]; if (usoBase(it.id) + (it.mayor ? it.factor : 1) > it.disponible + 1e-9) return A.toast(`No hay más existencia de "${it.nombre}" (disponible ${fm(Math.max(0, it.disponible), 0)})`, 'bad'); it.cantidad += 1; pintar({ tipo: 'fila', i: +el.dataset.i }); },
       quitar: (el) => { st.items.splice(+el.dataset.i, 1); pintar(); },
       vaciar: () => { if (st.pedido) return soltarPedido(); st.items = []; pintar(); q.focus(); },
       cobrar: async () => { if (st.pedido) return validarPedido(); if (excesos().length) return A.toast('No hay existencia suficiente para esta venta', 'bad'); if (st.items.length && await asegurarCliente()) cobrar(); },
-      traer: () => traerPedido(), camara: () => A.lector.escanearCamara((cod) => A.lector.emitir(cod)).catch(A.fail), soltarPedido: () => soltarPedido(), rechazarPedido: () => rechazarPedido(),
-      comprobante: async (el) => { const r = await api.get(`/api/pagos-reportados/${el.dataset.id}/comprobante`); A.modal('Comprobante', `<img src="${r.comprobante}" alt="comprobante" style="max-width:100%;border-radius:8px">`); },
+      precio: () => A.consultarPrecio(), traer: () => traerPedido(), camara: () => A.lector.escanearCamara((cod) => A.lector.emitir(cod)).catch(A.fail), soltarPedido: () => soltarPedido(), rechazarPedido: () => rechazarPedido(),
+      comprobante: async (el) => { const r = await api.get(`/api/pagos-reportados/${el.dataset.id}/comprobante`); A.verImagen('Comprobante', r.comprobante); },
       cliente: () => {
         if (st.pedido) return A.toast('El cliente lo define el pedido', 'bad');
         if (requiere) return identificar();

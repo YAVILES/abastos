@@ -176,7 +176,8 @@ certbot --nginx -d tuabasto.com      # emite el certificado y agrega la redirecc
 
 La app no usa websockets (la app del repartidor consulta cada 10 segundos), así que no hace falta
 configurar `Upgrade`. El HTTPS es necesario para la app de clientes y la cámara en el celular.
-`TRUST_PROXY=1` solo tiene sentido con este proxy delante, como está en el `.env` de arriba.
+`TRUST_PROXY=1` solo tiene sentido con este proxy delante, como está en el `.env` de arriba, y con la app escuchando solo en `127.0.0.1` (`HOST=127.0.0.1`).
+Límites de intentos, panel de la plataforma restringido, fail2ban, firewall, respaldos externos y qué hacer ante un incidente: `docs/SEGURIDAD_SERVIDOR.md`.
 
 ### 4. Automático desde GitHub (con aprobación manual de PR)
 
@@ -237,5 +238,9 @@ Mantén **una sola instancia**: la base es SQLite.
 | `PLATAFORMA_CLAVE` | Clave inicial del operador `plataforma` |
 | `ANTHROPIC_API_KEY` | Activa el reconocimiento por foto |
 | `RECONOCER_MODELO` | Modelo del reconocimiento (`claude-opus-5-5` por defecto) |
-| `TRUST_PROXY` | `1` detrás de un proxy con HTTPS |
+| `TRUST_PROXY` | `1` detrás de un proxy con HTTPS. La IP del visitante es la que agrega el proxy al final de `X-Forwarded-For` |
+| `TRUST_PROXY_HOPS` | Cuántos proxies hay delante (por defecto 1) |
+| `HOST` | Interfaz donde escucha la app. Con Nginx en el mismo servidor: `127.0.0.1` |
+| `RESPALDO_CADA_HORAS` | Cada cuántas horas se renueva la copia del día (por defecto 6) |
+| `RESPALDO_EXTERNO`, `RESPALDO_EXTERNO_MODO` | Destino de las copias fuera del servidor (`scripts/respaldo_externo.sh`) |
 | `RESPALDOS_DIR`, `RESPALDOS_CONSERVAR` | Carpeta y cantidad de respaldos diarios |

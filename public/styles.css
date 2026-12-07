@@ -362,3 +362,11 @@ a.chip:hover { filter: brightness(1.08); }
 .estrella:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--brand-ring); border-radius: 12px; }
 .cal-txt { text-align: center; font-weight: 800; color: var(--navy-2); min-height: 24px; font-size: 17px; }
 .cal textarea { min-height: 88px; }
+
+/* Consulta de precio (caja y pantalla propia) */
+.precio-res{padding:16px;border-radius:14px;background:var(--soft,#eef2f1);border:1px solid var(--line,#d5ddd9)}
+.precio-res .pr-nombre{font-size:1.6rem;font-weight:800;line-height:1.15}
+.precio-res .pr-precio{font-size:3.2rem;font-weight:800;line-height:1.1;margin-top:8px}
+.precio-res .pr-precio small{font-size:1.2rem;font-weight:600;opacity:.7}
+.precio-res .pr-ves{font-size:1.5rem;font-weight:700;opacity:.85}
+.precio-res .pr-etiqueta{margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.06);font-size:1.05rem}

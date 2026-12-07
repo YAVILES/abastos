@@ -10,7 +10,7 @@
     const tabs = [['ventas', 'Ventas'], ['utilidad', 'Utilidad por producto'], ['conteos', 'Cumplimiento de conteos'], ['auditoria', 'Auditoría']];
     root.innerHTML = `<h1>Reportes</h1><div class="chips" style="margin-bottom:12px">${tabs.map(([k, l]) => `<a class="btn ${k === tab ? 'pri' : ''}" href="#/reportes/${k}">${l}</a>`).join('')}</div>
       <div class="card no-print ${tab === 'conteos' || tab === 'auditoria' ? '' : ''}" ${tab === 'conteos' || tab === 'auditoria' ? 'hidden' : ''}><div class="row"><div><label>Desde</label><input id="d" type="date" value="${A.hoy()}"></div><div><label>Hasta</label><input id="h" type="date" value="${A.hoy()}"></div>
-      <button class="btn" id="hoy7">Últimos 7 días</button><button class="btn" id="mes">Este mes</button><button class="btn" onclick="window.print()">Imprimir</button></div></div><div id="out"></div>`;
+      <button class="btn" id="hoy7">Últimos 7 días</button><button class="btn" id="mes">Este mes</button><button class="btn" id="imprimir">Imprimir</button></div></div><div id="out"></div>`;
     const out = $('#out', root);
     const rango = () => ({ desde: $('#d', root).value, hasta: $('#h', root).value });
     const R = {
@@ -43,6 +43,7 @@
     };
     const go = () => R[tab]().catch(A.fail);
     ['d', 'h'].forEach((id) => { const el = $('#' + id, root); if (el) el.onchange = go; });
+    { const im = $('#imprimir', root); if (im) im.onclick = () => window.print(); }
     const s7 = $('#hoy7', root); if (s7) s7.onclick = () => { const d = new Date(Date.now() - 6 * 864e5); $('#d', root).value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; go(); };
     const sm = $('#mes', root); if (sm) sm.onclick = () => { $('#d', root).value = A.hoy().slice(0, 8) + '01'; go(); };
     go();
@@ -51,7 +52,7 @@
   // ======================= PARÁMETROS =======================
   A.vistas.parametros = async (root, arg) => {
     const tab = arg || 'negocio';
-    const tabs = [['negocio', 'Negocio'], ['operacion', 'Operación'], ['abc', 'Inventario cíclico ABC'], ['cuentas', 'Bancos y cajas'], ['medios', 'Pagos de la app'], ['tasas', 'Tasas de cambio'], ['cashea', 'Cashea'], ['impresion', 'Impresión'], ['lector', 'Lector de código de barras'], ['usuarios', 'Usuarios'], ['roles', 'Roles y permisos']];
+    const tabs = [['negocio', 'Negocio'], ['operacion', 'Operación'], ['abc', 'Inventario cíclico ABC'], ['cuentas', 'Bancos y cajas'], ['medios', 'Pagos de la app'], ['tasas', 'Tasas de cambio'], ['cashea', 'Cashea'], ['impresion', 'Impresión'], ['balanza', 'Balanza (etiquetas)'], ['lector', 'Lector de código de barras'], ['usuarios', 'Usuarios'], ['roles', 'Roles y permisos']];
     const edit = A.can('parametros.editar');
     root.innerHTML = `<h1>Parámetros</h1><div class="chips" style="margin-bottom:12px">${tabs.map(([k, l]) => ((k === 'usuarios' || k === 'roles') && !A.can('usuarios.editar') ? '' : `<a class="btn ${k === tab ? 'pri' : ''}" href="#/parametros/${k}">${l}</a>`)).join('')}</div><div id="out"></div>`;
     const out = $('#out', root);
@@ -270,6 +271,40 @@
         $('#ptest', root).onclick = () => A.imprimirHtml(A.ticketHtml(A.ventaEjemplo(), leer()));
         $('#prest', root).onclick = () => { const d = { ancho_mm: 58, margen_lateral_mm: 5, margen_superior_mm: 2, margen_inferior_mm: 8, letra_px: 10, logo_alto_mm: 20 }; campos.forEach(([k]) => { f.elements[k].value = d[k]; }); pintar(); };
         f.onsubmit = async (ev) => { ev.preventDefault(); try { await api.put('/api/parametros/impresion', leer()); await A.refrescarEstado(); A.ok('Impresión guardada'); } catch (er) { A.fail(er); } };
+      },
+      async balanza() {
+        const c = (await api.get('/api/parametros')).balanza;
+        out.innerHTML = `<div class="card"><p class="muted" style="margin:0 0 12px">La balanza imprime una etiqueta con un código de barras de 13 dígitos que cambia en cada pesada. Aquí se le dice al sistema cómo leerlo para separar <b>qué producto es</b> de <b>cuánto se pesó</b>.
+          Ejemplo de etiqueta de charcutería: <b>2 900003 01190 5</b> = prefijo 2 · producto 900003 · valor 01190 (11,90 $) · dígito de control. Cada producto se enlaza con su código en Productos › «Código de balanza (PLU)».</p>
+          <form id="f" class="form"><fieldset style="display:contents" ${dis}>
+            <div class="full"><label><input type="checkbox" name="activa" ${c.activa ? 'checked' : ''}> Leer etiquetas de balanza</label></div>
+            <div><label>Prefijo de la balanza</label><input name="prefijos" value="${e(c.prefijos)}" required><div class="muted" style="font-size:11px;margin-top:3px">Con qué dígito empiezan las etiquetas (normalmente 2). Varios, separados por coma</div></div>
+            <div><label>Dígitos del código de producto</label><input name="largo_plu" type="number" min="1" max="11" value="${c.largo_plu}" required></div>
+            <div><label>Dígitos del valor</label><input name="largo_valor" type="number" min="1" max="11" value="${c.largo_valor}" required><div class="muted" style="font-size:11px;margin-top:3px">Prefijo + producto + valor + 1 de control = 13</div></div>
+            <div><label>El valor de la etiqueta es</label><select name="valor"><option value="precio" ${c.valor === 'precio' ? 'selected' : ''}>El monto a pagar</option><option value="peso" ${c.valor === 'peso' ? 'selected' : ''}>El peso</option></select></div>
+            <div><label>Decimales del valor</label><input name="decimales_valor" type="number" min="0" max="3" value="${c.decimales_valor}" required><div class="muted" style="font-size:11px;margin-top:3px">Monto en centavos: 2 (01190 = 11,90). Peso en gramos: 3 (01040 = 1,040 kg)</div></div>
+            <div class="full"><label><input type="checkbox" name="validar_digito" ${c.validar_digito ? 'checked' : ''}> Rechazar etiquetas con dígito de control incorrecto</label></div>
+            <div class="full chips">${edit ? '<button class="btn pri">Guardar</button>' : ''}</div></fieldset></form></div>
+          <div class="card"><h2>Probar una etiqueta</h2><p class="muted">Escanea o escribe el código de una etiqueta para ver cómo la lee el sistema, sin hacer una venta.</p>
+            <div class="row" style="gap:10px"><input id="bp" class="grow" placeholder="2900003011905" autocomplete="off"><button class="btn" id="bpb">Probar</button></div><div id="bpr" style="margin-top:12px"></div></div>`;
+        const f = $('#f', root);
+        f.onsubmit = async (ev) => {
+          ev.preventDefault();
+          try { await api.put('/api/parametros/balanza', { activa: f.activa.checked, prefijos: f.prefijos.value, largo_plu: +f.largo_plu.value, largo_valor: +f.largo_valor.value, valor: f.valor.value, decimales_valor: +f.decimales_valor.value, validar_digito: f.validar_digito.checked }); A.ok('Balanza guardada'); tab_balanza(); }
+          catch (er) { A.fail(er); }
+        };
+        const tab_balanza = () => A.render();
+        const probar = async () => {
+          const cod = $('#bp', root).value.trim(); if (!cod) return;
+          try {
+            const r = await api.get('/api/balanza/probar' + A.qs({ codigo: cod }));
+            $('#bpr', root).innerHTML = !r.es_etiqueta ? `<div class="muted">${e(r.mensaje)}</div>` : !r.valida ? `<div class="bad">${e(r.mensaje)}</div>`
+              : `<div class="card" style="margin:0"><div>Prefijo <b>${e(r.prefijo)}</b> · producto <b>${e(r.plu)}</b> · valor <b>${fm(r.valor, 3)}</b> (${r.valor_es === 'precio' ? 'monto' : 'peso'})</div>
+                 ${r.producto ? `<div style="margin-top:6px">Producto: <b>${e(r.producto.nombre)}</b> · ${usd(r.producto.precio_usd)} / ${e(r.producto.unidad || 'unidad')}</div>${r.cantidad != null ? `<div>Se vendería <b>${fm(r.cantidad, 3)} ${e(r.producto.unidad || '')}</b> por <b>${usd(r.monto_usd)}</b></div>` : '<div class="bad">El producto no tiene precio de venta.</div>'}`
+                   : `<div class="bad" style="margin-top:6px">Ningún producto tiene el código de balanza ${e(r.plu)}. Asígnalo en Productos.</div>`}</div>`;
+          } catch (er) { A.fail(er); }
+        };
+        $('#bpb', root).onclick = probar; $('#bp', root).addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); probar(); } });
       },
       async cashea() {
         const c = (await api.get('/api/parametros')).cashea;

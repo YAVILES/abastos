@@ -7,6 +7,9 @@ const Rec = require('./reconocer');
 const F = require('./finanzas');
 const IE = require('./inv_excel');
 const BCV = require('./bcv');
+const S = require('./seguridad');
+const Bal = require('./balanza');
+const { respaldoLimpio } = require('./respaldo');
 const { err, r2, r4 } = L;
 
 // ---------- permisos ----------
@@ -88,14 +91,18 @@ function sesionDe(token, tipo) {
   return s;
 }
 
-const intentos = new Map();
-function limitarIntentos(clave) {
-  const ahora = Date.now();
-  const lista = (intentos.get(clave) || []).filter((t) => ahora - t < 60000);
-  if (lista.length >= 6) err(429, 'Demasiados intentos. Espera un minuto.');
-  lista.push(ahora); intentos.set(clave, lista);
+// Límite por IP y clave (6 por minuto). Además, cada cuenta se bloquea 15 minutos tras 5 fallos seguidos (ver seguridad.js)
+function limitarIntentos(clave) { if (!S.permitir(clave, 6, 60000)) err(429, 'Demasiados intentos. Espera un minuto.'); }
+const limpiarIntentos = (clave) => S.olvidar(clave);
+function exigirCuentaLibre(cuenta, ip, area, quien) {
+  const espera = S.bloqueadaPor(cuenta);
+  if (espera) { S.logFallo(ip, area, quien, 'cuenta_bloqueada'); err(429, `Cuenta bloqueada por demasiados intentos fallidos. Intenta de nuevo en ${S.textoEspera(espera)}.`); }
 }
-const limpiarIntentos = (clave) => intentos.delete(clave);
+function falloDeAcceso(cuenta, ip, area, quien, motivo, usuarioExiste, usuario) {
+  const bloqueada = S.registrarFallo(cuenta);
+  S.logFallo(ip, area, quien, bloqueada ? 'bloqueada_por_fallos' : motivo);
+  if (usuarioExiste) L.audit(usuario, bloqueada ? 'cuenta_bloqueada' : 'login_fallido', 'usuario', null, { ip });
+}
 
 // ---------- utilidades ----------
 const s = (v) => (v == null ? null : String(v).trim() || null);
@@ -121,6 +128,17 @@ function conStock(p) {
   const reservado = L.reservadoDe(p.id);
   return { ...p, precio_mayor_usd: L.precioMayor(p), reservado, disponible: r2(p.stock - reservado) };
 }
+// Código de producto que imprime la balanza (PLU): solo dígitos, sin repetirse entre productos. Vacío = el producto no se pesa en balanza.
+function guardarPlu(productoId, valor) {
+  const t = String(valor == null ? '' : valor).trim();
+  if (t === '') { D.run('UPDATE productos SET plu=NULL WHERE id=?', productoId); return; }
+  if (!/^\d{1,10}$/.test(t)) err(400, 'El código de balanza (PLU) debe tener solo números');
+  const plu = Bal.normalizarPlu(t);
+  if (!plu) err(400, 'El código de balanza (PLU) no puede ser cero');
+  const otro = D.get('SELECT nombre FROM productos WHERE plu=? AND id<>?', plu, productoId);
+  if (otro) err(409, `El código de balanza ${plu} ya pertenece a «${otro.nombre}»`);
+  D.run('UPDATE productos SET plu=? WHERE id=?', plu, productoId);
+}
 function guardarBarras(productoId, codigos) {
   if (!Array.isArray(codigos)) return;
   D.run('DELETE FROM codigos_barra WHERE producto_id=?', productoId);
@@ -141,12 +159,16 @@ R('GET', '/api/health', 'global', null, () => ({ ok: true, hora: D.ahora() })); 
 pub('POST', '/api/login', ({ body, ip }) => {
   const usuario = req(body.usuario, 'Indica el usuario').toLowerCase();
   const clave = req(body.clave, 'Indica la clave');
+  const cuenta = 'staff|' + D.slugActual() + '|' + usuario, quien = D.slugActual() + '/' + usuario;
+  exigirCuentaLibre(cuenta, ip, 'staff', quien);
   limitarIntentos(ip + '|' + usuario);
   const u = D.get('SELECT * FROM usuarios WHERE usuario=? AND activo=1', usuario);
-  if (!u || !D.verificarClave(clave, u.clave_hash)) err(401, 'Usuario o clave incorrectos');
-  limpiarIntentos(ip + '|' + usuario);
-  L.audit(u.usuario, 'login', 'usuario', u.id);
-  return { token: nuevaSesion('staff', u.id, 12), usuario: { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol } };
+  const buena = !!u && D.verificarClave(clave, u.clave_hash);   // con usuario inexistente igual se hace el cálculo costoso para no delatar cuál existe por el tiempo de respuesta
+  if (!u) D.verificarClave(clave, 'a'.repeat(32) + ':' + 'b'.repeat(64));
+  if (!buena) { falloDeAcceso(cuenta, ip, 'staff', quien, 'clave_incorrecta', !!u, usuario); err(401, 'Usuario o clave incorrectos'); }
+  limpiarIntentos(ip + '|' + usuario); S.limpiarFallos(cuenta);
+  L.audit(u.usuario, 'login', 'usuario', u.id, { ip });
+  return { token: nuevaSesion('staff', u.id, 12), usuario: { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol, cambiar_clave: !!u.cambiar_clave } };
 });
 staff('POST', '/api/logout', null, ({ token }) => { D.run('DELETE FROM sesiones WHERE token=?', tokenCrudo(token)); return { ok: true }; });
 staff('GET', '/api/me', null, ({ user, perms }) => {
@@ -164,11 +186,13 @@ staff('GET', '/api/red', null, () => {
   for (const lista of Object.values(require('node:os').networkInterfaces())) for (const i of lista || []) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
   return { ips, empresa: D.slugActual() };
 });
-staff('POST', '/api/me/clave', null, ({ user, body }) => {
+staff('POST', '/api/me/clave', null, ({ user, body, token }) => {
   const u = D.get('SELECT * FROM usuarios WHERE id=?', user.id);
   if (!D.verificarClave(String(body.actual || ''), u.clave_hash)) err(400, 'La clave actual no coincide');
-  if (String(body.nueva || '').length < 6) err(400, 'La nueva clave debe tener al menos 6 caracteres');
-  D.run('UPDATE usuarios SET clave_hash=? WHERE id=?', D.hashClave(body.nueva), u.id);
+  const prob = S.problemaClave(body.nueva, u.usuario); if (prob) err(400, prob);
+  if (String(body.nueva) === String(body.actual)) err(400, 'La nueva clave debe ser distinta de la actual');
+  D.run('UPDATE usuarios SET clave_hash=?, cambiar_clave=0 WHERE id=?', D.hashClave(body.nueva), u.id);
+  D.run("DELETE FROM sesiones WHERE tipo='staff' AND ref_id=? AND token<>?", u.id, tokenCrudo(token)); // las demás sesiones de esta persona se cierran
   L.audit(user.usuario, 'cambio_clave', 'usuario', u.id);
   return { ok: true };
 });
@@ -218,7 +242,7 @@ staff('GET', '/api/usuarios', 'usuarios.editar', () => D.all('SELECT id,nombre,u
 staff('POST', '/api/usuarios', 'usuarios.editar', ({ body, user }) => {
   const usuario = req(body.usuario, 'Indica el usuario').toLowerCase();
   if (!rolExiste(body.rol)) err(400, 'Rol no válido');
-  if (String(body.clave || '').length < 6) err(400, 'La clave debe tener al menos 6 caracteres');
+  { const prob = S.problemaClave(body.clave, usuario); if (prob) err(400, prob); }
   if (D.get('SELECT id FROM usuarios WHERE usuario=?', usuario)) err(409, 'Ese usuario ya existe');
   const lim = P.licencia(D.slugActual()).max_usuarios;
   if (D.get('SELECT COUNT(*) AS n FROM usuarios WHERE activo=1').n >= lim) err(402, `Tu plan permite hasta ${lim} usuarios activos. Desactiva alguno o amplía el plan.`);
@@ -234,7 +258,7 @@ staff('PUT', '/api/usuarios/:id', 'usuarios.editar', ({ params, body, user }) =>
   if (u.id === user.id && body.activo === 0) err(400, 'No puedes desactivarte a ti mismo');
   D.run('UPDATE usuarios SET nombre=?, rol=?, telefono=?, activo=? WHERE id=?', s(body.nombre) || u.nombre, body.rol || u.rol, body.telefono !== undefined ? D.normalizarTelefono(body.telefono) : (u.telefono ?? null), body.activo == null ? u.activo : bool(body.activo), u.id);
   if (body.clave) {
-    if (String(body.clave).length < 6) err(400, 'La clave debe tener al menos 6 caracteres');
+    { const prob = S.problemaClave(body.clave, u.usuario); if (prob) err(400, prob); }
     D.run('UPDATE usuarios SET clave_hash=? WHERE id=?', D.hashClave(body.clave), u.id);
     D.run("DELETE FROM sesiones WHERE tipo='staff' AND ref_id=?", u.id);
   }
@@ -245,10 +269,10 @@ staff('PUT', '/api/usuarios/:id', 'usuarios.editar', ({ params, body, user }) =>
 // =====================================================================
 // PARÁMETROS, CUENTAS, CAJAS, MEDIOS DE PAGO APP
 // =====================================================================
-staff('GET', '/api/parametros', null, () => ({ empresa: D.param('empresa'), abc: D.param('abc'), operacion: D.param('operacion'), lector: D.param('lector'), tasas: D.param('tasas'), cashea: D.param('cashea'), impresion: D.param('impresion') }));
+staff('GET', '/api/parametros', null, () => ({ empresa: D.param('empresa'), abc: D.param('abc'), operacion: D.param('operacion'), lector: D.param('lector'), tasas: D.param('tasas'), cashea: D.param('cashea'), impresion: D.param('impresion'), balanza: D.param('balanza') }));
 staff('PUT', '/api/parametros/:clave', 'parametros.editar', ({ params, body, user }) => {
   const clave = params.clave;
-  if (!['empresa', 'abc', 'operacion', 'lector', 'tasas', 'cashea', 'impresion'].includes(clave)) err(404, 'Parámetro desconocido');
+  if (!['empresa', 'abc', 'operacion', 'lector', 'tasas', 'cashea', 'impresion', 'balanza'].includes(clave)) err(404, 'Parámetro desconocido');
   const antes = D.param(clave);
   const nuevo = { ...antes };
   for (const k of Object.keys(antes)) if (body[k] !== undefined) nuevo[k] = typeof antes[k] === 'number' ? num(body[k], `Valor inválido en ${k}`, 0) : typeof antes[k] === 'boolean' ? !!body[k] : String(body[k]);
@@ -263,6 +287,10 @@ staff('PUT', '/api/parametros/:clave', 'parametros.editar', ({ params, body, use
     rango(nuevo.margen_superior_mm, 0, 30, 'El margen superior (mm)'); rango(nuevo.margen_inferior_mm, 0, 40, 'El margen inferior (mm)');
     rango(nuevo.letra_px, 7, 18, 'El tamaño de letra (px)'); rango(nuevo.logo_alto_mm, 5, 40, 'El alto del logo (mm)');
     if (nuevo.ancho_mm - 2 * nuevo.margen_lateral_mm < 30) err(400, 'Con ese margen queda menos de 30 mm para imprimir: reduce el margen lateral o usa papel más ancho');
+  }
+  if (clave === 'balanza') {
+    nuevo.prefijos = Bal.prefijosDe(nuevo).join(',');
+    const prob = Bal.problemaConfig(nuevo); if (prob) err(400, prob);
   }
   if (clave === 'cashea') {
     if (nuevo.comision_pct < 0 || nuevo.comision_pct >= 100) err(400, 'La comisión de Cashea debe estar entre 0 y 100 %');
@@ -286,7 +314,7 @@ staff('PUT', '/api/parametros/:clave', 'parametros.editar', ({ params, body, use
   return nuevo;
 });
 
-staff('GET', '/api/cuentas', null, () => D.all('SELECT * FROM cuentas ORDER BY tipo, nombre').map((c) => ({ ...c, saldo: L.saldoCuenta(c.id) })));
+staff('GET', '/api/cuentas', ['mod.cuentas', 'mod.finanzas', 'mod.caja', 'caja.operar', 'cuentas.operar', 'cxp.pagar', 'compras.editar', 'gastos.registrar', 'cobros.crear', 'pedidos.gestionar', 'ventas.crear', 'mod.cxc'], () => D.all('SELECT * FROM cuentas ORDER BY tipo, nombre').map((c) => ({ ...c, saldo: L.saldoCuenta(c.id) })));
 staff('POST', '/api/cuentas', 'parametros.editar', ({ body, user }) => {
   if (!L.MONEDAS.includes(body.moneda)) err(400, 'Moneda no válida');
   if (!['banco', 'caja', 'digital'].includes(body.tipo)) err(400, 'Tipo no válido');
@@ -308,7 +336,7 @@ staff('PUT', '/api/cuentas/:id', 'parametros.editar', ({ params, body, user }) =
     saldoIni, body.activo == null ? c.activo : bool(body.activo), c.id);
   return { ok: true };
 });
-staff('GET', '/api/cuentas/:id/movimientos', null, ({ params }) =>
+staff('GET', '/api/cuentas/:id/movimientos', ['mod.cuentas', 'mod.finanzas'], ({ params }) =>
   D.all('SELECT * FROM cuenta_movimientos WHERE cuenta_id=? ORDER BY id DESC LIMIT 300', params.id));
 staff('POST', '/api/cuentas/transferir', 'cuentas.operar', ({ body, user }) => D.tx(() => {
   const jor = L.requireJornada();
@@ -427,7 +455,7 @@ staff('GET', '/api/tasas', null, ({ query }) => {
 // =====================================================================
 // CASHEA: lo financiado queda por cobrar a Cashea y se liquida una vez por semana
 // =====================================================================
-staff('GET', '/api/cashea', null, () => {
+staff('GET', '/api/cashea', ['mod.cxc', 'cobros.crear'], () => {
   const pendientes = D.all(`SELECT c.id, c.monto_usd, c.referencia, c.creado, v.numero AS venta, v.total_usd, cl.nombre AS cliente
       FROM cashea_cxc c JOIN ventas v ON v.id=c.venta_id LEFT JOIN clientes cl ON cl.id=c.cliente_id WHERE c.estado='pendiente' ORDER BY c.id`);
   const hoy = D.hoy();
@@ -523,7 +551,7 @@ staff('PUT', '/api/proveedores/:id', 'proveedores.editar', ({ params, body }) =>
   D.run('UPDATE proveedores SET nombre=?,rif=?,telefono=?,correo=?,direccion=?,contacto=?,dias_credito=?,plazo_entrega=?,activo=? WHERE id=?', ...provArgs(body), bool(body.activo ?? 1), params.id);
   return { ok: true };
 });
-staff('GET', '/api/proveedores/:id/historial', null, ({ params }) => ({
+staff('GET', '/api/proveedores/:id/historial', ['mod.proveedores', 'mod.compras', 'compras.editar'], ({ params }) => ({
   compras: D.all("SELECT id,numero,fecha,estado,condicion,moneda,total_moneda,total_usd FROM compras WHERE proveedor_id=? ORDER BY id DESC LIMIT 100", params.id),
   cxp: D.all('SELECT * FROM cxp WHERE proveedor_id=? ORDER BY id DESC', params.id)
 }));
@@ -533,14 +561,27 @@ staff('GET', '/api/productos', null, ({ query }) => {
   if (query.q) { w.push('(p.nombre LIKE ? OR p.codigo LIKE ? OR EXISTS(SELECT 1 FROM codigos_barra b WHERE b.producto_id=p.id AND b.codigo LIKE ?))'); a.push(like(query.q), like(query.q), like(query.q)); }
   if (query.categoria_id) { w.push('p.categoria_id=?'); a.push(Number(query.categoria_id)); }
   if (query.activo != null && query.activo !== '') { w.push('p.activo=?'); a.push(Number(query.activo)); }
-  let rows = D.all(`${SQL_PRODUCTO} ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY p.nombre LIMIT 1000`, ...a).map(conStock);
+  // El punto de venta pide solo los 12 que muestra (limite=12): antes bajaba hasta 1000 productos completos con cada letra escrita
+  const limite = Math.min(1000, Math.max(1, Math.floor(Number(query.limite)) || 1000));
+  let rows = D.all(`${SQL_PRODUCTO} ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY p.nombre LIMIT ${limite}`, ...a).map(conStock);
   if (query.bajo_minimo) rows = rows.filter((p) => p.stock_min > 0 && p.stock <= p.stock_min);
   return rows;
 });
+// Código de barras, código interno o etiqueta de balanza. Con una etiqueta, además del producto devuelve lo pesado (cantidad y monto de ESA pesada).
 staff('GET', '/api/productos/barra/:codigo', 'ventas.crear', ({ params }) => {
-  const p = D.get(`${SQL_PRODUCTO} WHERE p.activo=1 AND (p.id=(SELECT producto_id FROM codigos_barra WHERE codigo=?) OR p.codigo=?)`, params.codigo, params.codigo);
-  if (!p) err(404, 'Código no registrado: ' + params.codigo);
-  return conStock(p);
+  const loc = Bal.localizar(params.codigo);
+  return { ...conStock(D.get(`${SQL_PRODUCTO} WHERE p.id=?`, loc.id)), etiqueta: loc.etiqueta };
+});
+// Consulta de precio sin necesidad de abrir una venta: la usan la caja y cualquier usuario con sesión
+staff('GET', '/api/precio', null, ({ query }) => Bal.consultar(query.q, { interno: true }));
+// Prueba de la lectura de etiquetas de balanza (Parámetros › Balanza)
+staff('GET', '/api/balanza/probar', 'parametros.editar', ({ query }) => Bal.probar(query.codigo));
+// Al registrar un producto: ¿el código que pasó el lector es una etiqueta de balanza? Devuelve su código de producto (PLU)
+staff('GET', '/api/balanza/etiqueta', 'productos.editar', ({ query }) => Bal.probar(query.codigo));
+// Pantalla de consulta de precios para los clientes (/precios/<código>/): los precios ya son públicos en la tienda, así que no pide sesión
+pub('GET', '/api/app/precio', ({ query, ip }) => {
+  if (!S.permitir('precio|' + ip, 120, 60000)) err(429, 'Demasiadas consultas seguidas. Espera un momento.');
+  return Bal.consultar(query.q, { interno: false });
 });
 staff('GET', '/api/productos/:id', null, ({ params }) => {
   const p = D.get(`${SQL_PRODUCTO} WHERE p.id=?`, params.id);
@@ -586,6 +627,7 @@ staff('POST', '/api/productos', 'productos.editar', ({ body, user }) => D.tx(() 
   const id = D.insert(`INSERT INTO productos(codigo,nombre,categoria_id,marca,presentacion,unidad_compra,unidad_venta,factor,costo_usd,precio_usd,descuento_mayor,margen,precio_fijo,stock_min,stock_max,ubicacion,proveedor_id,imagen,creado)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, codigo, d.nombre, d.categoria_id, d.marca, d.presentacion, d.uc, d.uv, d.factor, d.costo, d.precio, d.descuento, d.margen, d.fijo, d.smin, d.smax, d.ubicacion, d.proveedor_id, d.imagen, D.ahora());
   guardarBarras(id, body.codigos || (body.codigo_barra ? [body.codigo_barra] : []));
+  guardarPlu(id, body.plu);
   const ini = Number(body.stock_inicial) || 0;
   if (ini > 0) L.mov(id, 'inventario_inicial', ini, d.costo, 'Inventario inicial', 'producto', id, user.usuario, L.jornadaAbierta()?.id);
   L.audit(user.usuario, 'producto_creado', 'producto', id, { codigo, nombre: d.nombre, precio: d.precio });
@@ -600,13 +642,14 @@ staff('PUT', '/api/productos/:id', 'productos.editar', ({ params, body, user, pe
   D.run(`UPDATE productos SET nombre=?,categoria_id=?,marca=?,presentacion=?,unidad_compra=?,unidad_venta=?,factor=?,costo_usd=?,precio_usd=?,descuento_mayor=?,margen=?,precio_fijo=?,stock_min=?,stock_max=?,ubicacion=?,proveedor_id=?,imagen=?,activo=? WHERE id=?`,
     d.nombre, d.categoria_id, d.marca, d.presentacion, d.uc, d.uv, d.factor, d.costo, d.precio, d.descuento, d.margen, d.fijo, d.smin, d.smax, d.ubicacion, d.proveedor_id, d.imagen, body.activo == null ? p.activo : bool(body.activo), p.id);
   if (body.codigos) guardarBarras(p.id, body.codigos);
+  if (body.plu !== undefined) guardarPlu(p.id, body.plu);
   // un cambio manual del costo queda en el kardex como revalorización: el saldo pasa a valer al costo nuevo
   if (d.costo !== p.costo_usd) L.mov(p.id, 'revalorizacion', 0, d.costo, 'Cambio manual del costo', 'producto', p.id, user.usuario, L.jornadaAbierta()?.id);
   if (cambiaPrecio) L.audit(user.usuario, 'cambio_precio_costo', 'producto', p.id, { antes: { costo: p.costo_usd, precio: p.precio_usd, desc_mayor: p.descuento_mayor, margen: p.margen }, despues: { costo: d.costo, precio: d.precio, desc_mayor: d.descuento, margen: d.margen } });
   return { ok: true };
 }));
 // Kardex valorizado al costo promedio: cada fila trae el costo con el que se valoró el movimiento y el saldo (existencia, costo promedio y valor) que dejó
-staff('GET', '/api/productos/:id/kardex', null, ({ params }) => {
+staff('GET', '/api/productos/:id/kardex', ['mod.productos', 'mod.inventario', 'inventario.ajustar', 'compras.editar'], ({ params }) => {
   const p = D.get('SELECT id, codigo, nombre, costo_usd FROM productos WHERE id=?', params.id);
   if (!p) err(404, 'Producto no encontrado');
   const filas = D.all('SELECT * FROM inventario_movimientos WHERE producto_id=? ORDER BY id', p.id)
@@ -840,7 +883,7 @@ staff('POST', '/api/inventario/inicial/importar', 'productos.editar', ({ body, u
 });
 
 // ---- inventario ----
-staff('GET', '/api/inventario', null, ({ query }) => {
+staff('GET', '/api/inventario', ['mod.inventario', 'mod.productos', 'mod.conteos', 'mod.compras', 'inventario.ajustar', 'compras.editar', 'pedidos.gestionar'], ({ query }) => {
   let rows = D.all(`${SQL_PRODUCTO} WHERE p.activo=1 ORDER BY p.nombre`).map(conStock).map((p) => ({ ...p, valor_usd: r2(Math.max(0, p.stock) * p.costo_usd), bajo_minimo: p.stock_min > 0 && p.stock <= p.stock_min }));
   if (query.bajo_minimo) rows = rows.filter((p) => p.bajo_minimo);
   return rows;
@@ -893,7 +936,7 @@ function mensajeRecordatorio(c, facturas) {
   const lista = facturas.map((f) => `${f.venta || 'factura'} (venció el ${f.vence}, saldo ${r2(f.saldo_usd).toFixed(2)} USD)`).join('; ');
   return `Hola ${c.nombre}, le escribimos de ${emp.nombre}. Le recordamos que tiene ${facturas.length === 1 ? 'una cuenta vencida' : facturas.length + ' cuentas vencidas'} por ${total.toFixed(2)} USD${ves ? ` (unos ${ves.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs a la tasa de hoy)` : ''}: ${lista}. Le agradecemos regularizar su pago. Si ya lo hizo, envíenos el comprobante. ¡Gracias!`;
 }
-staff('GET', '/api/cxc/vencidos', null, () => {
+staff('GET', '/api/cxc/vencidos', ['mod.cxc', 'mod.clientes', 'cobros.crear'], () => {
   const hoy = D.hoy();
   const dif = (a, b) => Math.round((new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 86400000);
   const clientes = D.all(`SELECT c.id, c.nombre, c.documento, c.telefono FROM clientes c WHERE EXISTS (SELECT 1 FROM cxc x WHERE x.cliente_id=c.id AND x.estado IN ('pendiente','abonada') AND x.vence<?) ORDER BY c.nombre`, hoy).map((c) => {
@@ -915,7 +958,7 @@ staff('POST', '/api/clientes/:id/recordatorio', 'cobros.crear', ({ params, body,
   L.audit(user.usuario, 'recordatorio_cobro', 'cliente', c.id, { medio, monto_usd: monto });
   return { id, telefono: c.telefono, monto_usd: monto };
 }));
-staff('GET', '/api/clientes/:id/estado-cuenta', null, ({ params }) => {
+staff('GET', '/api/clientes/:id/estado-cuenta', ['mod.cxc', 'mod.clientes', 'cobros.crear'], ({ params }) => {
   const c = D.get('SELECT * FROM clientes WHERE id=?', params.id);
   if (!c) err(404, 'Cliente no encontrado');
   const hoy = D.hoy();
@@ -1022,7 +1065,7 @@ staff('POST', '/api/clientes/:id/pin', 'clientes.editar', ({ params, body, user 
   return { ok: true };
 });
 
-staff('GET', '/api/cxc', null, ({ query }) => {
+staff('GET', '/api/cxc', ['mod.cxc', 'mod.clientes', 'cobros.crear'], ({ query }) => {
   const w = [], a = [];
   if (query.estado === 'abiertas') w.push("x.estado IN ('pendiente','abonada')"); else if (query.estado) { w.push('x.estado=?'); a.push(query.estado); }
   if (query.cliente_id) { w.push('x.cliente_id=?'); a.push(Number(query.cliente_id)); }
@@ -1030,7 +1073,7 @@ staff('GET', '/api/cxc', null, ({ query }) => {
                 FROM cxc x JOIN clientes c ON c.id=x.cliente_id LEFT JOIN ventas v ON v.id=x.venta_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY x.vence, x.id LIMIT 500`, ...a);
 });
 // Historial de cuentas por cobrar: todas las facturas a crédito (abiertas, pagadas y anuladas) con lo cobrado y la fecha del último cobro.
-staff('GET', '/api/cxc/historial', null, ({ query }) => {
+staff('GET', '/api/cxc/historial', ['mod.cxc', 'mod.clientes', 'cobros.crear'], ({ query }) => {
   const w = [], a = [];
   if (query.estado === 'abiertas') w.push("x.estado IN ('pendiente','abonada')");
   else if (['pagada', 'anulada', 'pendiente', 'abonada'].includes(query.estado)) { w.push('x.estado=?'); a.push(query.estado); }
@@ -1047,27 +1090,27 @@ staff('GET', '/api/cxc/historial', null, ({ query }) => {
   const vivas = filas.filter((f) => f.estado !== 'anulada');
   return { filas, totales: { emitido_usd: r2(vivas.reduce((t, f) => t + f.total_usd, 0)), cobrado_usd: r2(vivas.reduce((t, f) => t + f.cobrado_usd, 0)), saldo_usd: r2(vivas.reduce((t, f) => t + f.saldo_usd, 0)), n: filas.length } };
 });
-staff('GET', '/api/cxc/:id', null, ({ params }) => {
+staff('GET', '/api/cxc/:id', ['mod.cxc', 'mod.clientes', 'cobros.crear'], ({ params }) => {
   const x = D.get(`SELECT x.*, c.nombre AS cliente, c.documento, c.telefono, v.numero AS venta, v.fecha AS venta_fecha, v.total_usd AS venta_total FROM cxc x JOIN clientes c ON c.id=x.cliente_id LEFT JOIN ventas v ON v.id=x.venta_id WHERE x.id=?`, params.id);
   if (!x) err(404, 'Cuenta por cobrar no encontrada');
   const cobros = D.all("SELECT fecha, medio, moneda, monto, monto_usd, referencia, usuario, anulado FROM pagos WHERE cxc_id=? AND tipo='cobro' ORDER BY id", x.id);
   return { ...x, cobros, cobrado_usd: r2(cobros.filter((c) => !c.anulado).reduce((t, c) => t + c.monto_usd, 0)) };
 });
 staff('POST', '/api/cxc/:id/cobrar', 'cobros.crear', ({ params, body, user }) => D.tx(() => L.cobrarCxc(Number(params.id), body.pagos, user.usuario, L.turnoAbiertoDe(user.id))));
-staff('GET', '/api/cxp', null, ({ query }) => {
+staff('GET', '/api/cxp', ['mod.cxp', 'mod.finanzas', 'cxp.pagar'], ({ query }) => {
   const w = [], a = [];
   if (query.estado === 'abiertas') w.push("x.estado IN ('pendiente','abonada')"); else if (query.estado) { w.push('x.estado=?'); a.push(query.estado); }
   return D.all(`SELECT x.*, p.nombre AS proveedor, c.numero AS compra, (x.estado IN ('pendiente','abonada') AND x.vence<'${D.hoy()}') AS vencida
                 FROM cxp x JOIN proveedores p ON p.id=x.proveedor_id LEFT JOIN compras c ON c.id=x.compra_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY x.vence, x.id LIMIT 500`, ...a);
 });
 // Deuda por proveedor (una fila por proveedor con facturas abiertas)
-staff('GET', '/api/cxp/resumen', null, () => D.all(`SELECT p.id, p.nombre, p.telefono, p.plazo_entrega, p.dias_credito, COUNT(x.id) AS facturas, COALESCE(SUM(x.saldo_usd),0) AS deuda,
+staff('GET', '/api/cxp/resumen', ['mod.cxp', 'mod.finanzas', 'cxp.pagar'], () => D.all(`SELECT p.id, p.nombre, p.telefono, p.plazo_entrega, p.dias_credito, COUNT(x.id) AS facturas, COALESCE(SUM(x.saldo_usd),0) AS deuda,
     COALESCE(SUM(CASE WHEN x.vence < ? THEN x.saldo_usd ELSE 0 END),0) AS vencida, MIN(x.vence) AS proxima_vence,
     (SELECT MAX(cp.fecha) FROM cxp_pagos cp JOIN cxp y ON y.id=cp.cxp_id WHERE y.proveedor_id=p.id) AS ultimo_pago
   FROM proveedores p JOIN cxp x ON x.proveedor_id=p.id AND x.estado IN ('pendiente','abonada') GROUP BY p.id ORDER BY vencida DESC, deuda DESC`, D.hoy()));
 
 // Estado de cuenta del proveedor: deuda, antigüedad, facturas con sus pagos y movimientos con saldo acumulado
-staff('GET', '/api/proveedores/:id/estado-cuenta', null, ({ params }) => {
+staff('GET', '/api/proveedores/:id/estado-cuenta', ['mod.cxp', 'mod.proveedores', 'mod.finanzas', 'cxp.pagar'], ({ params }) => {
   const p = D.get('SELECT * FROM proveedores WHERE id=?', params.id);
   if (!p) err(404, 'Proveedor no encontrado');
   const hoy = D.hoy();
@@ -1117,14 +1160,14 @@ staff('POST', '/api/cxp/:id/pagar', 'cxp.pagar', ({ params, body, user }) => D.t
 // =====================================================================
 // COMPRAS
 // =====================================================================
-staff('GET', '/api/compras', null, ({ query }) => {
+staff('GET', '/api/compras', ['mod.compras', 'compras.editar'], ({ query }) => {
   const w = [], a = [];
   if (query.estado) { w.push('c.estado=?'); a.push(query.estado); }
   if (query.proveedor_id) { w.push('c.proveedor_id=?'); a.push(Number(query.proveedor_id)); }
   return D.all(`SELECT c.*, p.nombre AS proveedor FROM compras c JOIN proveedores p ON p.id=c.proveedor_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY c.id DESC LIMIT 300`, ...a);
 });
-staff('GET', '/api/compras/sugerencias', null, () => L.sugerenciasCompra());
-staff('GET', '/api/compras/analisis', null, () => L.analisisCompras());
+staff('GET', '/api/compras/sugerencias', ['mod.compras', 'compras.editar'], () => L.sugerenciasCompra());
+staff('GET', '/api/compras/analisis', ['mod.compras', 'compras.editar'], () => L.analisisCompras());
 staff('POST', '/api/compras/desde-sugerencias', 'compras.editar', ({ body, user }) => D.tx(() => {
   const grupos = new Map();
   for (const it of body.items || []) {
@@ -1140,7 +1183,7 @@ staff('POST', '/api/compras/desde-sugerencias', 'compras.editar', ({ body, user 
   for (const [prov, items] of grupos) ids.push(L.guardarCompra({ proveedor_id: prov, moneda: 'USD', condicion: 'contado', items, nota: 'Generada desde sugerencias de compra' }, user.usuario));
   return { ids };
 }));
-staff('GET', '/api/compras/:id', null, ({ params }) => {
+staff('GET', '/api/compras/:id', ['mod.compras', 'compras.editar'], ({ params }) => {
   const c = D.get('SELECT c.*, p.nombre AS proveedor FROM compras c JOIN proveedores p ON p.id=c.proveedor_id WHERE c.id=?', params.id);
   if (!c) err(404, 'Compra no encontrada');
   return { ...c, items: D.all('SELECT d.*, p.nombre, p.codigo, p.unidad_compra, p.factor FROM compra_detalles d JOIN productos p ON p.id=d.producto_id WHERE d.compra_id=?', c.id) };
@@ -1157,14 +1200,14 @@ staff('POST', '/api/compras/:id/anular', 'compras.editar', ({ params, body, user
 // =====================================================================
 // VENTAS / POS / CAJA
 // =====================================================================
-staff('GET', '/api/ventas', null, ({ query }) => {
+staff('GET', '/api/ventas', ['mod.ventas', 'mod.pos', 'mod.caja', 'ventas.crear', 'ventas.anular', 'caja.operar', 'pedidos.gestionar'], ({ query }) => {
   const [desde, hasta] = rango(query);
   const w = ['substr(v.fecha,1,10) BETWEEN ? AND ?'], a = [desde, hasta];
   if (query.estado) { w.push('v.estado=?'); a.push(query.estado); }
   if (query.q) { w.push('(v.numero LIKE ? OR c.nombre LIKE ?)'); a.push(like(query.q), like(query.q)); }
   return D.all(`SELECT v.*, c.nombre AS cliente FROM ventas v LEFT JOIN clientes c ON c.id=v.cliente_id WHERE ${w.join(' AND ')} ORDER BY v.id DESC LIMIT 500`, ...a);
 });
-staff('GET', '/api/ventas/:id', null, ({ params }) => {
+staff('GET', '/api/ventas/:id', ['mod.ventas', 'mod.pos', 'mod.caja', 'ventas.crear', 'ventas.anular', 'caja.operar', 'pedidos.gestionar'], ({ params }) => {
   const v = D.get('SELECT v.*, c.nombre AS cliente, c.documento AS cliente_documento FROM ventas v LEFT JOIN clientes c ON c.id=v.cliente_id WHERE v.id=?', params.id);
   if (!v) err(404, 'Venta no encontrada');
   const pagos = D.all('SELECT * FROM pagos WHERE venta_id=? ORDER BY id', v.id);
@@ -1582,7 +1625,7 @@ staff('POST', '/api/ordenes/:id/estado', 'pedidos.gestionar', ({ params, body, u
 // =====================================================================
 // INVENTARIOS CÍCLICOS
 // =====================================================================
-staff('GET', '/api/abc', null, ({ query }) => {
+staff('GET', '/api/abc', ['mod.conteos', 'mod.inventario', 'conteos.generar', 'conteos.cargar', 'reportes.ver'], ({ query }) => {
   const c = L.clasificarABC();
   return { cfg: c.cfg, conteo: c.conteo, items_anuales: c.items_anuales, items_diarios: c.items_diarios, cuota_hoy: L.cuotasDelDia(c, L.leerArrastre()).cuota, total: c.productos.length,
     productos: query.detalle ? c.productos.map((p) => ({ id: p.id, codigo: p.codigo, nombre: p.nombre, clase: p.clase, valor: r2(p.valor), movimiento: r2(p.mov), acumulado: p.acumulado })) : undefined };
@@ -1659,11 +1702,11 @@ staff('POST', '/api/reconocer', 'ventas.crear', async ({ body, user }) => {
   });
   return { descripcion: r.descripcion, mensaje: r.mensaje || null, productos };
 });
-staff('GET', '/api/respaldo', 'parametros.editar', ({ user }) => {
+// La copia contiene claves cifradas y datos de clientes: solo quien administra usuarios puede bajarla, y sale sin sesiones activas
+staff('GET', '/api/respaldo', 'usuarios.editar', ({ user }) => {
   const archivo = require('node:path').join(require('node:os').tmpdir(), `abasto-${D.slugActual()}-${Date.now()}.db`);
-  D.run(`VACUUM INTO '${archivo.replace(/'/g, "''")}'`);
-  const buf = require('node:fs').readFileSync(archivo);
-  require('node:fs').unlinkSync(archivo);
+  let buf;
+  try { respaldoLimpio(archivo); buf = require('node:fs').readFileSync(archivo); } finally { try { require('node:fs').unlinkSync(archivo); } catch {} }
   L.audit(user.usuario, 'respaldo_descargado', 'sistema', null, { bytes: buf.length });
   return { __archivo: buf, tipo: 'application/octet-stream', nombre: `respaldo-${D.slugActual()}-${D.hoy()}.db` };
 });
@@ -1766,10 +1809,12 @@ pub('POST', '/api/app/registro', ({ body, ip }) => {
 });
 pub('POST', '/api/app/login', ({ body, ip }) => {
   const telefono = D.normalizarTelefono(body.telefono) || '';
+  const cuenta = 'cli|' + D.slugActual() + '|' + telefono, quien = D.slugActual() + '/' + telefono;
+  exigirCuentaLibre(cuenta, ip, 'cliente', quien);
   limitarIntentos('cli|' + ip + '|' + telefono);
   const c = D.get('SELECT * FROM clientes WHERE telefono=?', telefono);
-  if (!c || !D.verificarClave(String(body.pin || ''), c.pin_hash)) err(401, 'Teléfono o PIN incorrectos. Si es tu primera vez, toca "Crear cuenta".');
-  limpiarIntentos('cli|' + ip + '|' + telefono);
+  if (!c || !D.verificarClave(String(body.pin || ''), c.pin_hash)) { falloDeAcceso(cuenta, ip, 'cliente', quien, 'pin_incorrecto', false); err(401, 'Teléfono o PIN incorrectos. Si es tu primera vez, toca "Crear cuenta".'); }
+  limpiarIntentos('cli|' + ip + '|' + telefono); S.limpiarFallos(cuenta);
   return { token: nuevaSesion('cli', c.id, 24 * 30), cliente: sanitizarCliente(c) };
 });
 pub('GET', '/api/app/config', () => {
@@ -1823,7 +1868,8 @@ cli('POST', '/api/app/pedidos/:id/pago', ({ params, body, cliente }) => D.tx(() 
   const alRecibir = ['efectivo', 'punto'].includes(m.medio); // se paga al retirar o al entregar: sin referencia ni banco emisor
   if (!alRecibir) { req(body.referencia, 'Indica el número de referencia'); req(body.banco_emisor, 'Indica el banco desde el que pagaste'); }
   let comp = body.comprobante ? String(body.comprobante) : null;
-  if (comp && (!comp.startsWith('data:image/') || comp.length > 1700000)) err(400, 'El comprobante debe ser una imagen de menos de 1,2 MB');
+  // Solo una imagen real en base64: un texto con comillas o etiquetas se ejecutaría en el navegador de quien revise el pago
+  if (comp && (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(comp) || comp.length > 1700000)) err(400, 'El comprobante debe ser una imagen PNG, JPG o WEBP de menos de 1,2 MB');
   if (!alRecibir && D.get("SELECT id FROM pagos_reportados WHERE medio_app_id=? AND referencia=? AND estado<>'rechazado'", m.id, String(body.referencia).trim()))
     err(409, 'Esa referencia ya fue reportada');
   const id = D.insert('INSERT INTO pagos_reportados(pedido_id,medio_app_id,monto,moneda,banco_emisor,referencia,comprobante,creado,paga_con) VALUES(?,?,?,?,?,?,?,?,?)', p.id, m.id, monto, m.moneda, alRecibir ? 'Pagará al recibir' : s(body.banco_emisor), alRecibir ? 'AL RECIBIR' : String(body.referencia).trim(), alRecibir ? null : comp, D.ahora(), pagaCon);

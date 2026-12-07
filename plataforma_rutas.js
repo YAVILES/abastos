@@ -4,18 +4,13 @@ const D = require('./db');
 const P = require('./plataforma');
 const { HttpError } = require('./lib');
 const { R } = require('./routes');
+const S = require('./seguridad');
 
 const err = (s, m) => { throw new HttpError(s, m); };
 const global_ = (m, r, fn) => R(m, r, 'global', null, fn);
 const plat = (m, r, fn) => R(m, r, 'plat', null, fn);
 
-const intentos = new Map();
-function limitar(clave) {
-  const ahora = Date.now();
-  const l = (intentos.get(clave) || []).filter((t) => ahora - t < 60000);
-  if (l.length >= 6) err(429, 'Demasiados intentos. Espera un minuto.');
-  l.push(ahora); intentos.set(clave, l);
-}
+function limitar(clave) { if (!S.permitir(clave, 6, 60000)) err(429, 'Demasiados intentos. Espera un minuto.'); }
 
 global_('GET', '/api/plataforma/info', () => {
   const unica = P.unica();
@@ -23,9 +18,18 @@ global_('GET', '/api/plataforma/info', () => {
 });
 global_('POST', '/api/plataforma/login', ({ body, ip }) => {
   limitar('plat|' + ip);
+  const quien = String(body.usuario || '').toLowerCase().slice(0, 40), cuenta = 'plat|' + quien;
+  const espera = S.bloqueadaPor(cuenta);
+  if (espera) { S.logFallo(ip, 'plataforma', quien, 'cuenta_bloqueada'); err(429, `Cuenta bloqueada por demasiados intentos fallidos. Intenta de nuevo en ${S.textoEspera(espera)}.`); }
   const r = P.login(body.usuario, body.clave);
-  if (!r) err(401, 'Usuario o clave incorrectos');
-  P.bitacora(r.usuario, 'login', null, null);
+  if (!r) {
+    const bloqueada = S.registrarFallo(cuenta);
+    S.logFallo(ip, 'plataforma', quien, bloqueada ? 'bloqueada_por_fallos' : 'clave_incorrecta');
+    try { P.bitacora(quien || 'desconocido', bloqueada ? 'cuenta_bloqueada' : 'login_fallido', null, { ip }); } catch {}
+    err(401, 'Usuario o clave incorrectos');
+  }
+  S.limpiarFallos(cuenta);
+  P.bitacora(r.usuario, 'login', null, { ip });
   return r;
 });
 plat('POST', '/api/plataforma/logout', ({ token }) => { P.r('DELETE FROM sesiones WHERE token=?', token); return { ok: true }; });
@@ -61,12 +65,15 @@ plat('POST', '/api/plataforma/empresas/:id/clave-admin', ({ params, body, operad
   const e = P.g('SELECT * FROM empresas WHERE id=?', params.id);
   if (!e) err(404, 'Empresa no encontrada');
   const clave = String(body.clave || '');
-  if (clave.length < 6) err(400, 'La clave debe tener al menos 6 caracteres');
+  const prob = S.problemaClave(clave, 'admin'); if (prob) err(400, prob);
   D.conEmpresa(e.slug, () => {
-    D.run("UPDATE usuarios SET clave_hash=?, activo=1 WHERE usuario='admin'", D.hashClave(clave));
+    D.run("UPDATE usuarios SET clave_hash=?, activo=1, cambiar_clave=1 WHERE usuario='admin'", D.hashClave(clave));
     D.run("DELETE FROM sesiones WHERE tipo='staff'");
   });
   P.bitacora(operador.usuario, 'clave_admin_restablecida', e.slug, null);
   return { ok: true };
 });
+// Estado de los respaldos de todas las empresas (última copia, antigüedad, verificación) y ejecución inmediata del ciclo de respaldo
+plat('GET', '/api/plataforma/respaldos', () => require('./respaldo').estadoRespaldos());
+plat('POST', '/api/plataforma/respaldos/ahora', ({ operador }) => { const n = require('./respaldo').respaldarTodo(); P.bitacora(operador.usuario, 'respaldo_manual', null, { nuevas: n }); return { nuevas: n, ...require('./respaldo').estadoRespaldos() }; });
 plat('GET', '/api/plataforma/bitacora', () => P.q('SELECT * FROM bitacora ORDER BY id DESC LIMIT 200'));
