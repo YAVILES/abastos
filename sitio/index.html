@@ -6,11 +6,21 @@
 <meta name="description" content="Abasto Cloud: sistema de caja, inventario, fiado, compras y pedidos por app para abastos y minimercados de Venezuela.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23D8103F'/%3E%3Cpath d='M8 12h16l-2 11H10z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M12 12a4 4 0 018 0' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
 <style>html{-webkit-text-size-adjust:100%}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<title>Abasto Cloud</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#D8103F">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_VE">
+<meta property="og:title" content="Abasto Cloud: para que tu abasto cuadre todos los días">
+<meta property="og:description" content="Caja, inventario, fiado, compras y pedidos por app para abastos y minimercados de Venezuela. Pruébalo 30 días con tu inventario.">
+<!-- Para que WhatsApp muestre una imagen al compartir el enlace, agregar con la dirección completa del sitio publicado:
+     <meta property="og:image" content="https://TU-DOMINIO/img/pos-carrito.webp"> -->
+<title>Abasto Cloud: sistema de caja e inventario para abastos</title>
 
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700&family=Poppins:wght@600;700;800&display=swap">
 <style>
-:root{--bg:#FFFFFF;--surface:#FFFFFF;--soft:#FFF1F4;--fg:#2A1A20;--muted:#665860;--line:#EEDFE4;--brand:#D8103F;--brand-fg:#FFFFFF;--hero:#D8103F;--hero-fg:#FFFFFF;--hero-soft:rgba(255,255,255,.82);--shadow:0 10px 30px -12px rgba(60,10,25,.28);
+:root{color-scheme:light;--bg:#FFFFFF;--surface:#FFFFFF;--soft:#FFF1F4;--fg:#2A1A20;--muted:#665860;--line:#EEDFE4;--brand:#D8103F;--brand-fg:#FFFFFF;--hero:#D8103F;--hero-fg:#FFFFFF;--hero-soft:rgba(255,255,255,.95);--shadow:0 10px 30px -12px rgba(60,10,25,.28);
 --head:'Poppins','Trebuchet MS',sans-serif;--body:'Nunito Sans',system-ui,sans-serif}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#150B0F;--surface:#22131A;--soft:#2A1520;--fg:#F8ECEF;--muted:#C3AAB3;--line:#3B2430;--brand:#FF5A80;--brand-fg:#1B050B;--hero:#8C0B2C;--hero-fg:#FFFFFF;--hero-soft:rgba(255,255,255,.8);--shadow:0 10px 30px -12px rgba(0,0,0,.7);color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#150B0F;--surface:#22131A;--soft:#2A1520;--fg:#F8ECEF;--muted:#C3AAB3;--line:#3B2430;--brand:#FF5A80;--brand-fg:#1B050B;--hero:#8C0B2C;--hero-fg:#FFFFFF;--hero-soft:rgba(255,255,255,.8);--shadow:0 10px 30px -12px rgba(0,0,0,.7);color-scheme:dark}
@@ -31,7 +41,7 @@ a{color:var(--brand)}
 .btn:focus-visible,a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
 /* barra */
 .hero{background:var(--hero);color:var(--hero-fg);overflow:hidden}
-nav{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-block:16px;flex-wrap:wrap}
+.hero nav{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-block:16px;flex-wrap:wrap}
 .logo{font:800 1.35rem var(--head);color:inherit;text-decoration:none;letter-spacing:-.02em}
 .menu{display:flex;gap:22px;align-items:center;flex-wrap:wrap;font-weight:600}
 .menu a{color:inherit;text-decoration:none;opacity:.92}
@@ -102,10 +112,14 @@ section{padding-block:56px}
 .fin .btn{background:#fff;color:#B50D35;border-color:#fff}
 .fin .btn.out{background:transparent;color:#fff}
 footer{padding-block:26px;font-size:.88rem;color:var(--muted)}
+.saltar{position:fixed;left:8px;top:-70px;z-index:100;background:#fff;color:#B50D35;padding:10px 18px;border-radius:10px;font-weight:700;text-decoration:none;box-shadow:var(--shadow)}.saltar:focus{top:8px}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+main:focus{outline:none}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
+<a class="saltar" href="#contenido">Saltar al contenido</a>
 <header class="hero">
   <div class="w">
     <nav aria-label="Principal">
@@ -121,13 +135,14 @@ footer{padding-block:26px;font-size:.88rem;color:var(--muted)}
       <small>Funciona con internet, desde computadora, tablet o teléfono.</small>
     </div>
     <div class="dev">
-      <div class="screen"><img src="img/pos-carrito.jpg" alt="Pantalla del punto de venta con cuatro productos en el carrito, el total en dólares y en bolívares" width="1100" height="644"></div>
-      <div class="phone"><img src="img/pedidos-movil.jpg" alt="Página de pedidos de un abasto vista en el teléfono, con productos y precios en dólares y bolívares" width="480" height="1039"></div>
+      <div class="screen"><img src="img/pos-carrito.webp" alt="Pantalla del punto de venta con cuatro productos en el carrito, el total en dólares y en bolívares" width="1100" height="644" fetchpriority="high"></div>
+      <div class="phone"><img src="img/pedidos-movil.webp" alt="Página de pedidos de un abasto vista en el teléfono, con productos y precios en dólares y bolívares" width="480" height="1039"></div>
     </div>
   </div>
 </header>
 
-<div class="w"><div class="chips" aria-label="Ir a"><a href="#abastos">Abastos</a><a href="#cobro">Caja y cobro</a><a href="#tasa">Tasa del BCV</a><a href="#inventario">Inventario</a><a href="#conteos">Conteos cíclicos</a><a href="#compras">Compras inteligentes</a><a href="#cierre">Cierre de caja</a><a href="#finanzas">Informes financieros</a><a href="#pedidos">Pedidos por app</a><a href="#ticket">Ticket</a><a href="#mas">Fiado y Cashea</a></div></div>
+<main id="contenido" tabindex="-1">
+<nav class="w" aria-label="Ir a una sección"><div class="chips"><a href="#abastos">Abastos</a><a href="#cobro">Caja y cobro</a><a href="#tasa">Tasa del BCV</a><a href="#inventario">Inventario</a><a href="#conteos">Conteos cíclicos</a><a href="#compras">Compras inteligentes</a><a href="#cierre">Cierre de caja</a><a href="#finanzas">Informes financieros</a><a href="#pedidos">Pedidos por app</a><a href="#ticket">Ticket</a><a href="#mas">Fiado y Cashea</a><a href="#balanza">Balanza y precios</a></div></nav>
 
 <section id="abastos" style="padding-top:20px">
   <div class="w">
@@ -135,14 +150,14 @@ footer{padding-block:26px;font-size:.88rem;color:var(--muted)}
     <div class="stores">
       <a class="store" href="https://tuabasto.ibartisoftware.com.ve/tienda/inversionesparatodos/" target="_blank" rel="noopener">
         <div class="cover"><div class="mark" aria-hidden="true">IP</div></div>
-        <div class="body"><span class="name">Inversiones Para Todos</span><div class="tags"><span class="tag">Pedidos en línea</span></div><span class="go">Ver su página de pedidos →</span></div>
+        <div class="body"><span class="name">Inversiones Para Todos</span><div class="tags"><span class="tag">Pedidos en línea</span></div><span class="go">Ver su página de pedidos →<span class="sr"> (se abre en otra pestaña)</span></span></div>
       </a>
       <a class="store slot" href="diagnostico.html"><b>Aquí va tu abasto</b><span>Con tu nombre, tu zona y el enlace a tu página de pedidos.</span><span class="go" style="color:var(--brand);font-weight:700">Quiero salir aquí →</span></a>
       <a class="store slot" href="diagnostico.html"><b>Y este espacio también</b><span>Los abastos que se van sumando aparecen en esta vitrina.</span><span class="go" style="color:var(--brand);font-weight:700">Quiero salir aquí →</span></a>
     </div>
     <div class="ad">
       <div><h3 style="font-size:1.35rem">Tu abasto también puede salir en esta vitrina</h3><p>La estamos armando para que la gente de tu zona encuentre tu abasto y pida directo. Te ponemos con tu logo, tu zona y el enlace a tu página de pedidos, y si tienes ofertas de la semana las destacamos. Si ya usas Abasto Cloud o quieres empezar, escríbenos y lo conversamos.</p></div>
-      <div style="display:grid;gap:10px"><a class="btn" href="diagnostico.html">Quiero que me anuncien</a><a class="btn out" id="wa1" href="#" hidden target="_blank" rel="noopener">Escribir por WhatsApp</a></div>
+      <div style="display:grid;gap:10px"><a class="btn" href="diagnostico.html">Quiero que me anuncien</a><a class="btn out" id="wa1" href="#" hidden target="_blank" rel="noopener">Escribir por WhatsApp<span class="sr"> (se abre en otra pestaña)</span></a></div>
     </div>
   </div>
 </section>
@@ -153,47 +168,47 @@ footer{padding-block:26px;font-size:.88rem;color:var(--muted)}
 
     <div class="row" id="cobro">
       <div class="txt"><h3 style="font-size:1.6rem">Cobras como se cobra en Venezuela</h3><p>Dólares, bolívares, euros, pago móvil, transferencia, punto y crédito. Si el cliente paga una parte en efectivo y otra por pago móvil, lo cargas todo en la misma venta.</p><p>El sistema calcula los bolívares con la tasa del día y también el vuelto. Si falta la referencia de un pago móvil o de un punto, no te deja confirmar, así que no se te pasa ninguna.</p></div>
-      <div><div class="shot"><img src="img/pos-cobro.jpg" alt="Ventana de cobro con los medios de pago disponibles y el total en dólares y bolívares" width="1000" height="586" loading="lazy"></div></div>
+      <div><div class="shot"><img src="img/pos-cobro.webp" alt="Ventana de cobro con los medios de pago disponibles y el total en dólares y bolívares" width="1000" height="586" loading="lazy" decoding="async"></div></div>
     </div>
 
     <div class="row rev" id="tasa">
       <div class="txt"><h3 style="font-size:1.6rem">La tasa del BCV entra sola</h3><p>Cuando abres el día, el sistema trae la tasa del BCV. Durante el día la vuelve a revisar cada media hora, y si tú escribiste una tasa a mano no la pisa.</p><p>Tú manejas los precios en dólares y los bolívares salen calculados. Se acabó la calculadora al lado de la caja.</p></div>
-      <div><div class="shot"><img src="img/inicio-tasa.jpg" alt="Pantalla de inicio con el día abierto, la tasa del dólar y del euro, las ventas de hoy y el inventario valorizado" width="1000" height="586" loading="lazy"></div></div>
+      <div><div class="shot"><img src="img/inicio-tasa.webp" alt="Pantalla de inicio con el día abierto, la tasa del dólar y del euro, las ventas de hoy y el inventario valorizado" width="1000" height="586" loading="lazy" decoding="async"></div></div>
     </div>
 
     <div class="row" id="inventario">
       <div class="txt"><h3 style="font-size:1.6rem">Sabes qué tienes en el estante</h3><p>Cada venta descuenta del inventario y cada compra lo suma. Ves la existencia de cada producto, lo que ya está apartado por pedidos de la app, el mínimo que quieres tener y cuánta plata hay metida en mercancía.</p><p>Tampoco te deja vender lo que no tienes, así que el inventario nunca queda en negativo.</p></div>
-      <div><div class="shot"><img src="img/existencias.jpg" alt="Lista de existencias con código, ubicación, existencia, disponible, mínimo y máximo y valor en dólares" width="1000" height="586" loading="lazy"></div></div>
+      <div><div class="shot"><img src="img/existencias.webp" alt="Lista de existencias con código, ubicación, existencia, disponible, mínimo y máximo y valor en dólares" width="1000" height="586" loading="lazy" decoding="async"></div></div>
     </div>
 
     <div class="row rev" id="conteos">
       <div class="txt"><h3 style="font-size:1.6rem">Contar un poquito cada día, no todo de golpe</h3><p>En vez de cerrar el abasto para contar todo, el sistema clasifica tus productos en A, B y C según su importancia y cada día te genera la lista de los que toca contar. Los que más pesan se cuentan más veces al año.</p><p>Tú anotas lo contado, el ajuste lo autoriza quien tú decidas y todo queda en el historial del producto. Hay un reporte que te dice si los conteos se están cumpliendo.</p></div>
-      <div><div class="shot"><img src="img/conteos-ciclicos.jpg" alt="Pantalla de inventarios cíclicos con productos clase A, B y C y el número de conteos por día" width="1000" height="586" loading="lazy"></div></div>
+      <div><div class="shot"><img src="img/conteos-ciclicos.webp" alt="Pantalla de inventarios cíclicos con productos clase A, B y C y el número de conteos por día" width="1000" height="586" loading="lazy" decoding="async"></div></div>
     </div>
 
     <div class="row" id="compras">
       <div class="txt"><h3 style="font-size:1.6rem">Compras que se piden según lo que vendes</h3><p>El sistema mira cuánto vendiste en la última semana, el último mes y los últimos tres meses, cuánto tarda cada proveedor en entregar y cuánto tienes ya pedido. Con eso te dice qué reponer, cuánto pedir y qué se te va a acabar antes de que llegue la mercancía.</p><p>Marcas lo que te parece y con un clic se arma la orden de compra de cada proveedor. También ves cuánta plata tienes parada en productos que casi no se mueven.</p></div>
-      <div><div class="shot"><img src="img/compras-sugeridas.jpg" alt="Pantalla de sugerencias de compra con productos a reponer, ventas por día, cuánto alcanza y cantidad a pedir" width="1000" height="586" loading="lazy"></div></div>
+      <div><div class="shot"><img src="img/compras-sugeridas.webp" alt="Pantalla de sugerencias de compra con productos a reponer, ventas por día, cuánto alcanza y cantidad a pedir" width="1000" height="586" loading="lazy" decoding="async"></div></div>
     </div>
 
     <div class="row rev" id="cierre">
       <div class="txt"><h3 style="font-size:1.6rem">Al cerrar, la caja se explica sola</h3><p>Ves cuánto entró por cada medio de pago, cuánto vuelto diste y cuánto efectivo debería haber en la gaveta, en dólares y en bolívares por separado.</p><p>Si hay diferencia, sabes en qué moneda y en qué medio de pago está, y no tienes que adivinar.</p></div>
-      <div><div class="shot"><img src="img/caja.jpg" alt="Pantalla de caja con ventas del turno, efectivo esperado en dólares y bolívares y cobros por medio de pago" width="1000" height="586" loading="lazy"></div></div>
+      <div><div class="shot"><img src="img/caja.webp" alt="Pantalla de caja con ventas del turno, efectivo esperado en dólares y bolívares y cobros por medio de pago" width="1000" height="586" loading="lazy" decoding="async"></div></div>
     </div>
 
     <div class="row" id="finanzas">
       <div class="txt"><h3 style="font-size:1.6rem">Los números de tu negocio, claros</h3><p>Un resumen del período con ventas, utilidad, patrimonio, efectivo y bancos, lo que te deben y lo que debes. Además tienes el estado de resultados, el balance general, el flujo de caja y los gastos.</p><p>Los reportes te dicen cuánto ganas por producto y por día de ventas, y los puedes imprimir, guardar en PDF o exportar.</p></div>
-      <div><div class="shot"><img src="img/finanzas.jpg" alt="Pantalla de análisis financiero con ventas netas, utilidad bruta, patrimonio, efectivo y bancos, por cobrar y por pagar" width="1000" height="586" loading="lazy"></div></div>
+      <div><div class="shot"><img src="img/finanzas.webp" alt="Pantalla de análisis financiero con ventas netas, utilidad bruta, patrimonio, efectivo y bancos, por cobrar y por pagar" width="1000" height="586" loading="lazy" decoding="async"></div></div>
     </div>
 
     <div class="row rev" id="pedidos">
       <div class="txt"><h3 style="font-size:1.6rem">Tus clientes piden desde el teléfono</h3><p>Tu abasto tiene su propia página de pedidos, con su código QR para pegarlo en el mostrador o mandarlo por WhatsApp. El cliente arma su pedido, ve los precios en dólares y en bolívares y reporta su pago móvil.</p><p>Tú preparas el pedido escaneando los productos y se lo pasas a tu repartidor, que tiene su propia app para marcarlo como retirado y entregado.</p></div>
-      <div><div class="shot m"><img src="img/pedidos-movil.jpg" alt="Página de pedidos de un abasto en el teléfono con el catálogo de productos" width="480" height="1039" loading="lazy"></div></div>
+      <div><div class="shot m"><img src="img/pedidos-movil.webp" alt="Página de pedidos de un abasto en el teléfono con el catálogo de productos" width="480" height="1039" loading="lazy" decoding="async"></div></div>
     </div>
 
     <div class="row" id="ticket">
       <div class="txt"><h3 style="font-size:1.6rem">Un ticket sencillo, en bolívares</h3><p>Sale con el nombre y el RIF de tu abasto, la tasa del día, los productos y el total en bolívares, y cierra con «Gracias Por su Compra».</p><p>Está pensado para impresoras térmicas de 58 mm y tú ajustas los márgenes y el tamaño de la letra. Es un documento no fiscal.</p></div>
-      <div><div class="shot tk"><img src="img/ticket.png" alt="Ticket de venta con productos, tasa del día, total en bolívares y forma de pago" width="260" height="560" loading="lazy"></div><p class="cap" style="text-align:center">Ticket de una venta de ejemplo. Los datos del negocio son de relleno.</p></div>
+      <div><div class="shot tk"><img src="img/ticket.png" alt="Ticket de venta con productos, tasa del día, total en bolívares y forma de pago" width="260" height="560" loading="lazy" decoding="async"></div><p class="cap" style="text-align:center">Ticket de una venta de ejemplo. Los datos del negocio son de relleno.</p></div>
     </div>
   </div>
 </section>
@@ -206,7 +221,9 @@ footer{padding-block:26px;font-size:.88rem;color:var(--muted)}
       <div><h3>¿Aceptas Cashea?</h3><p>Anotas lo que paga el cliente de inicial y lo que financia Cashea, por separado. Lo que te deben queda a la vista y cuando te liquidan, normalmente una vez por semana, registras la liquidación y la comisión.</p></div>
       <div><h3>¿Y cuando llega la mercancía?</h3><p>La recibes contra la orden de compra y anotas las diferencias si vino menos. El costo de cada producto se actualiza y lo que le debes al proveedor queda con su fecha de vencimiento.</p></div>
       <div><h3>¿Vendes por caja?</h3><p>Un producto puede venderse por unidad y por caja o bulto, con un descuento para el mayor. El sistema hace la conversión y el inventario sigue en unidades.</p></div>
-      <div><h3>¿Quién hizo qué?</h3><p>Cada persona tiene su usuario y tú decides qué puede hacer. Todo lo importante queda en una bitácora, y cada noche se hace un respaldo de tu información.</p></div>
+      <div><h3>¿Quién hizo qué?</h3><p>Cada persona tiene su usuario y tú decides qué puede hacer. Todo lo importante queda en una bitácora, y se hacen respaldos automáticos de tu información varias veces al día.</p></div>
+      <div id="balanza"><h3>¿Vendes por peso, como en la charcutería?</h3><p>El sistema lee las etiquetas que imprime tu balanza. El código del producto va en una parte y el monto o el peso en otra, así que cada pesada de la misma chuleta se cobra bien y se descuenta del producto correcto.</p></div>
+      <div><h3>¿Tus clientes preguntan precios?</h3><p>Hay una pantalla de consulta de precios para dejar en el pasillo: el cliente pasa el producto por el lector y ve el precio en dólares y en bolívares. En la caja se consulta con una tecla, sin tener que abrir una venta.</p></div>
       <div><h3>¿Tienes más de una caja?</h3><p>Cada caja abre y cierra su propio turno con su fondo, y cada cajero responde por lo suyo.</p></div>
     </div>
   </div>
@@ -243,8 +260,8 @@ footer{padding-block:26px;font-size:.88rem;color:var(--muted)}
     <h3>¿Reemplaza mi máquina fiscal?</h3><p>No. Abasto Cloud es un sistema de gestión y su ticket es un documento no fiscal. Si tu negocio usa máquina fiscal, sigue igual.</p>
     <h3>¿Qué pasa si se va el internet?</h3><p>Es un sistema en la nube y necesita conexión para vender. Lo que hacen muchos negocios es tener datos en el teléfono como respaldo y la computadora o tablet con batería.</p>
     <h3>¿Qué necesito para empezar?</h3><p>Una computadora, tablet o teléfono con internet. Para el ticket, una impresora térmica de 58 mm, y para escanear, un lector de códigos de barras de los que escriben como teclado.</p>
-    <h3>¿Se conecta a una balanza?</h3><p>Todavía no. Si pesas productos, se venden por la unidad de peso que definas. La conexión con balanzas la estamos evaluando.</p>
-    <h3>¿Mi información está segura?</h3><p>Cada abasto tiene su propia base de datos, separada de las demás, y se respalda todas las noches. Tú decides qué puede ver cada usuario.</p>
+    <h3>¿Se conecta a una balanza?</h3><p>No hay conexión directa con la balanza, pero sí lee las etiquetas con código de barras que ella imprime, con el precio o el peso. Cada producto se enlaza una sola vez con su código de balanza y las pesadas se cobran por el monto de la etiqueta.</p>
+    <h3>¿Mi información está segura?</h3><p>Cada abasto tiene su propia base de datos, separada de las demás, y se respalda de forma automática varias veces al día, y cada respaldo se comprueba. Tú decides qué puede ver cada usuario.</p>
     <h3>¿Cuánto cuesta?</h3><p>Empiezas con 30 días de prueba con tu propio inventario. Después te contamos el plan que le queda a tu abasto.</p>
   </div>
 </section>
@@ -253,9 +270,10 @@ footer{padding-block:26px;font-size:.88rem;color:var(--muted)}
   <div class="w">
     <h2>Pruébalo 30 días con tu inventario</h2>
     <p>Empieza por el diagnóstico. En cuatro minutos sabes qué parte de tu día se puede ordenar primero.</p>
-    <div class="cta" style="justify-content:center;margin-top:6px"><a class="btn" href="diagnostico.html">Hacer el diagnóstico</a><a class="btn out" id="wa2" href="#" hidden target="_blank" rel="noopener">Escribir por WhatsApp</a></div>
+    <div class="cta" style="justify-content:center;margin-top:6px"><a class="btn" href="diagnostico.html">Hacer el diagnóstico</a><a class="btn out" id="wa2" href="#" hidden target="_blank" rel="noopener">Escribir por WhatsApp<span class="sr"> (se abre en otra pestaña)</span></a></div>
   </div>
 </section>
+</main>
 
 <footer><div class="w">Abasto Cloud. Sistema de gestión para abastos y minimercados. Los datos de las capturas son de ejemplo. No sustituye la máquina fiscal ni las obligaciones tributarias del negocio.</div></footer>
 
