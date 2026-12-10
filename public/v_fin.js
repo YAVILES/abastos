@@ -265,7 +265,7 @@
     const diasTxt = (f) => (f ? A.fecha(f).slice(0, 10) : '—');
     const abiertas = d.facturas.filter((x) => ['pendiente', 'abonada'].includes(x.estado));
     const TIPO = { cargo: ['warn', 'Compra a crédito'], pago: ['ok', 'Pago'], reverso: ['bad', 'Anulación'], contado: ['', 'Compra de contado'] };
-    const filasMov = d.movimientos.slice().reverse(); // lo más reciente arriba
+    const filasMov = d.movimientos.toReversed(); // lo más reciente arriba
     const html = `<p class="muted" style="margin-top:0">${[p.rif && 'RIF ' + e(p.rif), p.telefono && e(p.telefono), p.contacto && 'Contacto: ' + e(p.contacto), `Crédito ${p.dias_credito} días`, `Entrega en ${p.plazo_entrega} días`, p.activo ? '' : 'INACTIVO'].filter(Boolean).join(' · ')}</p>
       <div class="grid g4" style="margin-bottom:12px"><div class="kpi"><div class="l">Deuda actual</div><div class="v ${r.deuda_usd > 0 ? 'warn' : 'ok'}">${usd(r.deuda_usd)}</div><div class="s">${r.facturas_abiertas} factura(s) abierta(s)</div></div>
         <div class="kpi"><div class="l">Vencida</div><div class="v ${r.vencida_usd > 0 ? 'bad' : ''}">${usd(r.vencida_usd)}</div><div class="s">vence en 7 días: ${usd(r.por_vencer_7d_usd)}</div></div>
@@ -361,7 +361,7 @@
     const diasTxt = (f) => (f ? A.fecha(f).slice(0, 10) : '—');
     const abiertas = d.facturas.filter((x) => ['pendiente', 'abonada'].includes(x.estado));
     const TIPO = { cargo: ['warn', 'Venta a crédito'], cobro: ['ok', 'Cobro'], reverso: ['bad', 'Anulación'], contado: ['', 'Compra de contado'] };
-    const filasMov = d.movimientos.slice().reverse(); // lo más reciente arriba
+    const filasMov = d.movimientos.toReversed(); // lo más reciente arriba
     const html = `<p class="muted" style="margin-top:0">${[c.documento && e(c.documento), c.telefono && e(c.telefono), c.credito_habilitado ? `Crédito hasta ${usd(c.limite_usd)} a ${c.dias_credito} días` : 'Paga de contado', c.estado === 'suspendido' ? 'SUSPENDIDO' : ''].filter(Boolean).join(' · ')}</p>
       <div class="grid g4" style="margin-bottom:12px"><div class="kpi"><div class="l">Deuda actual</div><div class="v ${r.deuda_usd > 0 ? 'warn' : 'ok'}">${usd(r.deuda_usd)}</div><div class="s">${r.facturas_abiertas} factura(s) abierta(s)</div></div>
         <div class="kpi"><div class="l">Vencida</div><div class="v ${r.vencida_usd > 0 ? 'bad' : ''}">${usd(r.vencida_usd)}</div><div class="s">vence en 7 días: ${usd(r.por_vencer_7d_usd)}</div></div>
@@ -453,7 +453,7 @@
     // para ver el historial de un cliente que ya no debe nada (y por eso no aparece en la lista)
     $('#bq', root).oninput = A.debounce(async () => {
       const t = $('#bq', root).value.trim(), res = $('#bres', root);
-      if (t.length < 2) { res.innerHTML = ''; return; }
+      if (t.length < 2) { res.replaceChildren(); return; }
       const cl = (await api.get('/api/clientes' + A.qs({ q: t }))).slice(0, 6);
       res.innerHTML = cl.length ? cl.map((c) => `<div><a href="#" data-a="hist" data-c="${c.id}">${e(c.nombre)}</a> <span class="muted" style="font-size:11px">${e(c.documento || c.telefono || '')}</span></div>`).join('') : '<span class="muted">Sin resultados</span>';
     }, 220);

@@ -134,6 +134,15 @@ function estatico(req, res, url) {
     return res.end(JSON.stringify({ name: nombre, short_name: nombre.slice(0, 12), start_url: slug ? `/tienda/${slug}/` : '/tienda/', scope: '/tienda/', display: 'standalone', background_color: '#f4f5f7', theme_color: '#0f7b5f',
       icons: [{ src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f7b5f'/%3E%3Cpath d='M8 12h16l-2 11H10z' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E", sizes: 'any', type: 'image/svg+xml' }] }));
   }
+  // Kiosco de consulta de precios: se instala y abre a pantalla completa en la tablet o el monitor del pasillo
+  if (p === '/precios/manifest.webmanifest') {
+    const slug = String(url.searchParams.get('e') || '').toLowerCase();
+    let nombre = 'Consulta de precios';
+    if (slug && D.existeEmpresa(slug)) { try { nombre = 'Precios ' + (D.conEmpresa(slug, () => D.param('empresa').nombre) || ''); } catch {} }
+    res.writeHead(200, { ...SEG, 'Content-Type': MIME['.webmanifest'] });
+    return res.end(JSON.stringify({ name: nombre.trim(), short_name: 'Precios', lang: 'es', start_url: slug ? `/precios/${slug}/` : '/precios/', scope: '/precios/', display: 'fullscreen', display_override: ['fullscreen', 'standalone'], orientation: 'any', background_color: '#0b1c2c', theme_color: '#0b1c2c',
+      icons: [{ src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f7b5f'/%3E%3Cpath d='M8 12h16l-2 11H10z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M12 12a4 4 0 018 0' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E", sizes: 'any', type: 'image/svg+xml' }] }));
+  }
   if (p === '/reparto/manifest.webmanifest') {
     const slug = String(url.searchParams.get('e') || '').toLowerCase();
     let nombre = 'Reparto';

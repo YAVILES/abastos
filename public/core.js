@@ -45,27 +45,30 @@ window.Abasto = (() => {
   A.qs = (o) => '?' + Object.entries(o).filter(([, v]) => v !== '' && v != null && v !== false).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
 
   // ---------- avisos y modales ----------
+  // Los avisos van en un popover manual: así quedan por encima de las ventanas modales (capa superior) y se anuncian a lectores de pantalla.
   function toast(msg, tipo = '') {
+    const caja = document.getElementById('toasts');
     const t = document.createElement('div'); t.className = 'toast ' + tipo; t.textContent = msg;
-    document.getElementById('toasts').appendChild(t);
-    setTimeout(() => t.remove(), tipo === 'bad' ? 6000 : 3200);
+    t.setAttribute('role', tipo === 'bad' ? 'alert' : 'status');
+    caja.appendChild(t);
+    if (caja.showPopover) { if (caja.matches(':popover-open')) caja.hidePopover(); caja.showPopover(); }   // se vuelve a mostrar para quedar encima de la última ventana abierta
+    setTimeout(() => { t.remove(); if (!caja.children.length && caja.matches(':popover-open')) caja.hidePopover(); }, tipo === 'bad' ? 6000 : 3200);
   }
   A.toast = toast;
   A.ok = (m) => toast(m, 'ok'); A.fail = (er) => toast(er.message || String(er), 'bad');
 
+  let nModal = 0;
   function abrirModal(titulo, cuerpoHtml, { ancho = false, pie = '', onMount } = {}) {
-    const v = document.createElement('div'); v.className = 'velo';
-    v.innerHTML = `<div class="modal ${ancho ? 'ancho' : ''}" role="dialog" aria-modal="true"><header><span>${e(titulo)}</span><button class="btn sm" data-x>✕</button></header><div class="cuerpo">${cuerpoHtml}</div>${pie ? `<footer>${pie}</footer>` : ''}</div>`;
+    // <dialog> nativo abierto como modal: el navegador pone lo de atrás inerte, contiene el foco, cierra con Esc y devuelve el foco al botón que lo abrió.
+    const v = document.createElement('dialog'); v.className = 'velo';
+    const idT = 'mt' + (++nModal); v.setAttribute('aria-labelledby', idT);
+    v.innerHTML = `<div class="modal ${ancho ? 'ancho' : ''}"><header><span id="${idT}">${e(titulo)}</span><button type="button" class="btn sm" data-x aria-label="Cerrar">✕</button></header><div class="cuerpo">${cuerpoHtml}</div>${pie ? `<footer>${pie}</footer>` : ''}</div>`;
     document.body.appendChild(v);
-    // Mientras hay una ventana abierta, lo que queda detrás no recibe teclado: así la barra espaciadora (y Enter) no vuelven a pulsar
-    // el botón que abrió la ventana y sirven para desplazarse dentro de ella.
-    const detras = [...document.body.children].filter((el) => el !== v && !el.hasAttribute('inert') && el.id !== 'toasts' && !/^(SCRIPT|IFRAME|STYLE)$/.test(el.tagName));
-    detras.forEach((el) => el.setAttribute('inert', ''));
-    const cerrar = () => { v.remove(); detras.forEach((el) => el.removeAttribute('inert')); document.removeEventListener('keydown', esc); };
-    const esc = (ev) => { if (ev.key === 'Escape') cerrar(); };
-    document.addEventListener('keydown', esc);
+    const cerrar = () => { if (v.open) v.close(); v.remove(); };
+    v.addEventListener('close', () => v.remove());
     v.addEventListener('mousedown', (ev) => { if (ev.target === v) cerrar(); });
     v.querySelector('[data-x]').onclick = cerrar;
+    v.showModal();
     const dlg = v.firstElementChild; dlg.tabIndex = -1;
     const foco = v.querySelector('input:not([type=hidden]),select,textarea');
     if (foco) foco.focus(); else dlg.focus({ preventScroll: true });   // sin campos, el foco queda en la ventana y la barra espaciadora la desplaza

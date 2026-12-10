@@ -46,7 +46,7 @@
           };
           $('#fx', v).onchange = async (ev) => {
             archivo = ev.target.files[0]; ultimo = null; oe.checked = false; estado();
-            if (!archivo) { rv.innerHTML = ''; return; }
+            if (!archivo) { rv.replaceChildren(); return; }
             rv.innerHTML = '<div class="empty">Revisando «' + e(archivo.name) + '»…</div>';
             try { ultimo = await api.post('/api/inventario/inicial/validar', { xlsx: await base64(archivo) }); pintar(ultimo); }
             catch (er) { rv.innerHTML = '<div class="semaforo rojo"><span class="luz"></span><span>' + e(er.message) + '</span></div>'; }
