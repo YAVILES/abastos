@@ -23,7 +23,7 @@
     if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
     return j;
   }
-  function toast(msg, t = '') { const d = document.createElement('div'); d.className = 'toast ' + t; d.textContent = msg; $('#toasts').appendChild(d); setTimeout(() => d.remove(), t === 'bad' ? 5000 : 2800); }
+  function toast(msg, t = '') { const c = $('#toasts'); const d = document.createElement('div'); d.className = 'toast ' + t; d.textContent = msg; d.setAttribute('role', t === 'bad' ? 'alert' : 'status'); c.appendChild(d); if (c.showPopover) { if (c.matches(':popover-open')) c.hidePopover(); c.showPopover(); } setTimeout(() => { d.remove(); if (!c.children.length && c.matches(':popover-open')) c.hidePopover(); }, t === 'bad' ? 5000 : 2800); }
   const falla = (er) => toast(er.message, 'bad');
   const guardarCarro = () => ls.set(K('carrito'), JSON.stringify(carrito));
   const usdFmt = (n) => '$ ' + fm(n);
@@ -125,12 +125,12 @@
     await cargar();
   }
   async function escanear() {
-    const v = document.createElement('div'); v.className = 'velo';
-    v.innerHTML = '<div class="modal"><header><span>Apunta al código de barras</span><button class="btn sm" data-x>✕</button></header><div class="cuerpo"><video playsinline muted style="width:100%;border-radius:8px"></video></div></div>';
+    const v = document.createElement('dialog'); v.className = 'velo';
+    v.innerHTML = '<div class="modal"><header><span>Apunta al código de barras</span><button type="button" class="btn sm" data-x aria-label="Cerrar">✕</button></header><div class="cuerpo"><video playsinline muted style="width:100%;border-radius:8px"></video></div></div>';
     document.body.appendChild(v);
     let stream, vivo = true;
     const cerrar = () => { vivo = false; if (stream) stream.getTracks().forEach((t) => t.stop()); v.remove(); };
-    v.querySelector('[data-x]').onclick = cerrar;
+    v.querySelector('[data-x]').onclick = cerrar; v.addEventListener('close', cerrar); v.showModal(); v.setAttribute('aria-label', v.querySelector('header span').textContent);   // Esc tambien apaga la camara
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       const vid = v.querySelector('video'); vid.srcObject = stream; await vid.play();

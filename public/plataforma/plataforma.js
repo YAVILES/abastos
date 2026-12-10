@@ -16,14 +16,14 @@
     if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
     return j;
   }
-  const toast = (msg, t = '') => { const d = document.createElement('div'); d.className = 'toast ' + t; d.textContent = msg; $('#toasts').appendChild(d); setTimeout(() => d.remove(), t === 'bad' ? 6000 : 3000); };
+  function toast(msg, t = '') { const c = $('#toasts'); const d = document.createElement('div'); d.className = 'toast ' + t; d.textContent = msg; d.setAttribute('role', t === 'bad' ? 'alert' : 'status'); c.appendChild(d); if (c.showPopover) { if (c.matches(':popover-open')) c.hidePopover(); c.showPopover(); } setTimeout(() => { d.remove(); if (!c.children.length && c.matches(':popover-open')) c.hidePopover(); }, t === 'bad' ? 6000 : 3000); }
   const falla = (er) => toast(er.message, 'bad');
 
   function modal(titulo, cuerpo, pie = '', onMount) {
-    const v = document.createElement('div'); v.className = 'velo';
-    v.innerHTML = `<div class="modal"><header><span>${e(titulo)}</span><button class="btn sm" data-x>✕</button></header><div class="cuerpo">${cuerpo}</div>${pie ? `<footer>${pie}</footer>` : ''}</div>`;
+    const v = document.createElement('dialog'); v.className = 'velo';
+    v.innerHTML = `<div class="modal"><header><span>${e(titulo)}</span><button type="button" class="btn sm" data-x aria-label="Cerrar">✕</button></header><div class="cuerpo">${cuerpo}</div>${pie ? `<footer>${pie}</footer>` : ''}</div>`;
     document.body.appendChild(v);
-    const cerrar = () => v.remove();
+    const cerrar = () => v.remove(); v.addEventListener('close', cerrar); v.showModal(); v.setAttribute('aria-label', v.querySelector('header span').textContent);
     v.querySelector('[data-x]').onclick = cerrar; v.addEventListener('mousedown', (ev) => { if (ev.target === v) cerrar(); });
     if (onMount) onMount(v, cerrar);
     return v;

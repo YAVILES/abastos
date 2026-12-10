@@ -21,7 +21,7 @@
     if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
     return j;
   }
-  function toast(msg, t = '') { const d = document.createElement('div'); d.className = 'toast ' + t; d.textContent = msg; $('#toasts').appendChild(d); setTimeout(() => d.remove(), t === 'bad' ? 5000 : 3000); }
+  function toast(msg, t = '') { const c = $('#toasts'); const d = document.createElement('div'); d.className = 'toast ' + t; d.textContent = msg; d.setAttribute('role', t === 'bad' ? 'alert' : 'status'); c.appendChild(d); if (c.showPopover) { if (c.matches(':popover-open')) c.hidePopover(); c.showPopover(); } setTimeout(() => { d.remove(); if (!c.children.length && c.matches(':popover-open')) c.hidePopover(); }, t === 'bad' ? 5000 : 3000); }
   const falla = (er) => toast(er.message, 'bad');
 
   // ---------- avisos: pitido + vibración + notificación + título ----------
@@ -183,11 +183,11 @@
   });
   // El cliente no recibió el pedido: se marca rechazado con el motivo y el negocio decide qué hacer
   function rechazar(id, pedido) {
-    const v = document.createElement('div'); v.className = 'velo';
+    const v = document.createElement('dialog'); v.className = 'velo';
     const motivos = ['El cliente no quiso el pedido', 'No había nadie para recibirlo', 'Dirección incorrecta o no se pudo ubicar', 'El producto no era lo que esperaba', 'No tenía el dinero para pagar', 'Otro motivo'];
-    v.innerHTML = `<div class="modal"><header><span>Rechazado ${e(pedido)}</span><button class="btn sm" data-x>✕</button></header><div class="cuerpo"><form id="rf" class="form"><div class="full"><label>¿Por qué no se entregó? *</label><select name="motivo" required>${motivos.map((m) => `<option>${e(m)}</option>`).join('')}</select></div><div class="full"><label>Detalle (opcional)</label><input name="nota" placeholder="Ej. dice que lo pidió otra persona" autocomplete="off"></div><div class="muted full" style="font-size:12px">Llévate el pedido de vuelta. El negocio decidirá si lo reprograma o lo cancela.</div><div id="re" class="bad full"></div><div class="full"><button class="btn bad lg" style="width:100%">Confirmar: pedido rechazado</button></div></form></div></div>`;
+    v.innerHTML = `<div class="modal"><header><span>Rechazado ${e(pedido)}</span><button type="button" class="btn sm" data-x aria-label="Cerrar">✕</button></header><div class="cuerpo"><form id="rf" class="form"><div class="full"><label>¿Por qué no se entregó? *</label><select name="motivo" required>${motivos.map((m) => `<option>${e(m)}</option>`).join('')}</select></div><div class="full"><label>Detalle (opcional)</label><input name="nota" placeholder="Ej. dice que lo pidió otra persona" autocomplete="off"></div><div class="muted full" style="font-size:12px">Llévate el pedido de vuelta. El negocio decidirá si lo reprograma o lo cancela.</div><div id="re" class="bad full"></div><div class="full"><button class="btn bad lg" style="width:100%">Confirmar: pedido rechazado</button></div></form></div></div>`;
     document.body.appendChild(v);
-    v.querySelector('[data-x]').onclick = () => v.remove();
+    v.querySelector('[data-x]').onclick = () => v.remove(); v.addEventListener('close', () => v.remove()); v.showModal(); v.setAttribute('aria-label', v.querySelector('header span').textContent);
     v.querySelector('#rf').onsubmit = async (ev) => {
       ev.preventDefault(); const f = ev.target;
       try { await api('POST', `/api/reparto/ordenes/${id}/rechazar`, { motivo: f.motivo.value, nota: f.nota.value }); v.remove(); toast('Marcado como rechazado. Devuelve el pedido a la tienda.', 'ok'); pestana = 'entregados'; ls.set(K('pestana'), pestana); await cargar(); }
@@ -195,10 +195,10 @@
     };
   }
   function entregar(id, pedido) {
-    const v = document.createElement('div'); v.className = 'velo';
-    v.innerHTML = `<div class="modal"><header><span>Entregar ${e(pedido)}</span><button class="btn sm" data-x>✕</button></header><div class="cuerpo"><form id="ef" class="form"><div class="full"><label>¿Quién recibió? (opcional)</label><input name="receptor" autocomplete="off"></div><div class="full"><label>Nota (opcional)</label><input name="nota" placeholder="Ej. se dejó con el vigilante" autocomplete="off"></div><div id="ee" class="bad full"></div><div class="full"><button class="btn pri lg" style="width:100%">Confirmar entrega</button></div></form></div></div>`;
+    const v = document.createElement('dialog'); v.className = 'velo';
+    v.innerHTML = `<div class="modal"><header><span>Entregar ${e(pedido)}</span><button type="button" class="btn sm" data-x aria-label="Cerrar">✕</button></header><div class="cuerpo"><form id="ef" class="form"><div class="full"><label>¿Quién recibió? (opcional)</label><input name="receptor" autocomplete="off"></div><div class="full"><label>Nota (opcional)</label><input name="nota" placeholder="Ej. se dejó con el vigilante" autocomplete="off"></div><div id="ee" class="bad full"></div><div class="full"><button class="btn pri lg" style="width:100%">Confirmar entrega</button></div></form></div></div>`;
     document.body.appendChild(v);
-    v.querySelector('[data-x]').onclick = () => v.remove();
+    v.querySelector('[data-x]').onclick = () => v.remove(); v.addEventListener('close', () => v.remove()); v.showModal(); v.setAttribute('aria-label', v.querySelector('header span').textContent);
     v.querySelector('#ef').onsubmit = async (ev) => {
       ev.preventDefault(); const f = ev.target;
       try { await api('POST', `/api/reparto/ordenes/${id}/entregar`, { receptor: f.receptor.value, nota: f.nota.value }); v.remove(); toast('Entrega registrada. ¡Gracias!', 'ok'); pestana = 'entregados'; ls.set(K('pestana'), pestana); await cargar(); }

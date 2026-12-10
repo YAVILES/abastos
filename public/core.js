@@ -185,12 +185,12 @@ window.Abasto = (() => {
     // --- cámara: detecta códigos con BarcodeDetector (Chrome/Edge/Android) ---
     async escanearCamara(alCodigo) {
       if (!('BarcodeDetector' in window)) throw new Error('Este navegador no puede leer códigos con la cámara. Usa Chrome o Edge, o un lector de mano.');
-      const v = document.createElement('div'); v.className = 'velo';
-      v.innerHTML = '<div class="modal"><header><span>Apunta al código de barras</span><button class="btn sm" data-x>✕</button></header><div class="cuerpo"><video playsinline muted style="width:100%;border-radius:8px;background:#000"></video><p class="muted c" style="margin:8px 0 0">Se cierra solo al leer un código.</p></div></div>';
+      const v = document.createElement('dialog'); v.className = 'velo';
+      v.innerHTML = '<div class="modal"><header><span>Apunta al código de barras</span><button type="button" class="btn sm" data-x aria-label="Cerrar">✕</button></header><div class="cuerpo"><video playsinline muted style="width:100%;border-radius:8px;background:#000"></video><p class="muted c" style="margin:8px 0 0">Se cierra solo al leer un código.</p></div></div>';
       document.body.appendChild(v);
       let stream, vivo = true;
       const cerrar = () => { vivo = false; if (stream) stream.getTracks().forEach((t) => t.stop()); v.remove(); };
-      v.querySelector('[data-x]').onclick = cerrar;
+      v.querySelector('[data-x]').onclick = cerrar; v.addEventListener('close', cerrar); v.showModal(); v.setAttribute('aria-label', v.querySelector('header span').textContent);   // Esc tambien apaga la camara
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
         const vid = v.querySelector('video'); vid.srcObject = stream; await vid.play();
