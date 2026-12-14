@@ -24,7 +24,7 @@
     v.innerHTML = `<div class="modal"><header><span>${e(titulo)}</span><button type="button" class="btn sm" data-x aria-label="Cerrar">✕</button></header><div class="cuerpo">${cuerpo}</div>${pie ? `<footer>${pie}</footer>` : ''}</div>`;
     document.body.appendChild(v);
     const cerrar = () => v.remove(); v.addEventListener('close', cerrar); v.showModal(); v.setAttribute('aria-label', v.querySelector('header span').textContent);
-    v.querySelector('[data-x]').onclick = cerrar; v.addEventListener('mousedown', (ev) => { if (ev.target === v) cerrar(); });
+    v.querySelector('[data-x]').onclick = cerrar;
     if (onMount) onMount(v, cerrar);
     return v;
   }

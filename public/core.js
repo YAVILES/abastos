@@ -66,7 +66,6 @@ window.Abasto = (() => {
     document.body.appendChild(v);
     const cerrar = () => { if (v.open) v.close(); v.remove(); };
     v.addEventListener('close', () => v.remove());
-    v.addEventListener('mousedown', (ev) => { if (ev.target === v) cerrar(); });
     v.querySelector('[data-x]').onclick = cerrar;
     v.showModal();
     const dlg = v.firstElementChild; dlg.tabIndex = -1;

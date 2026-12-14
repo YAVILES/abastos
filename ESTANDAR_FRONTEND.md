@@ -228,7 +228,7 @@ El `h1` de cada pantalla es una banda marino:
 - Fondo oscuro `rgba(10,14,20,.55)` con desenfoque de 3 px.
 - Ventana blanca, radio 20 px, ancho máximo 660 px (1000 px la variante ancha).
 - **Encabezado marino** con título blanco y botón de cierre translúcido. Pie con fondo `--bg`.
-- Siempre con una salida clara (botón de cierre y «Cancelar»).
+- Siempre con una salida clara (botón de cierre y «Cancelar»); no se cierran al hacer clic fuera de la ventana.
 - En teléfono: hoja que sube desde abajo, a todo el ancho, esquinas superiores de 24 px.
 - Confirmar antes de acciones destructivas y pedir el motivo si queda registrado.
 
